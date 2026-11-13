@@ -1,0 +1,137 @@
+# Mangaseerr
+
+Mangaseerr est une application auto-hébergée dans l'esprit d'Overseerr/Radarr, pour les **manga en VF**. Elle s'utilise ainsi :
+
+1. Découvrir ou chercher une série (MangaDex).
+2. Lancer la recherche de torrents (Jackett) : les résultats VF sont détectés et notés.
+3. Envoyer le torrent choisi à Deluge, à la main ou via le bouton « Meilleur résultat ».
+4. Suivre la demande jusqu'à la fin du téléchargement.
+5. Mangaseerr lance alors un scan Komga et affiche un lien direct vers la série dans Komga.
+
+Une série sans résultat fiable peut être mise **en attente** : sa recherche est relancée automatiquement chaque nuit.
+
+> ⚠️ **Pas d'authentification intégrée.** Mangaseerr est prévu pour le réseau local. Ne l'exposez **jamais** sur Internet sans un reverse proxy qui impose une authentification (Authelia, Authentik, basic auth Nginx/Traefik…). Quiconque y accède peut envoyer des torrents à votre Deluge.
+
+## Fonctionnement en bref
+
+| Étape | Détail |
+|---|---|
+| Découverte | Grilles « Populaires » et « Récemment ajoutés » (cache 1 h), contenu pornographique exclu, couvertures servies par le backend (cache disque `/data/covers`) |
+| Langue | Un résultat est VF si son indexeur est listé dans `JACKETT_FRENCH_INDEXERS` **ou** si son titre contient VF / FR / French. « VOSTFR » n'est jamais considéré comme de la VF |
+| Score | Seeders (échelle logarithmique), bonus format (CBZ/CBR/PDF/EPUB) et pack, forte pénalité pour la vidéo |
+| Seuil de confiance | VF + pas de vidéo + (format **ou** pack) + seeders ≥ `AUTO_MIN_SEEDERS`. Utilisé par « Meilleur résultat » et par la relance nocturne |
+| Destination | `<dossier racine>/<Titre de la série>/` : Deluge télécharge directement à cet endroit, Mangaseerr ne déplace aucun fichier |
+| Komga | Quand Deluge termine, Mangaseerr scanne la bibliothèque associée au dossier racine, puis confirme que la série est bien visible dans Komga |
+
+Retirer une demande de la liste **ne supprime ni le torrent ni les fichiers** dans Deluge.
+
+## Installation (stack Portainer)
+
+> Le plus simple : l'image publiée `balaiduckman2/mangaseerr:0.1.0` et la stack [`deploy/portainer-stack.yml`](deploy/portainer-stack.yml). La procédure pas à pas est dans [`deploy/DEPLOIEMENT.md`](deploy/DEPLOIEMENT.md). La suite de cette section décrit la construction depuis les sources.
+
+### 1. Préparer les services existants
+
+**Jackett**
+- Copiez la clé API affichée en haut à droite du tableau de bord : elle va dans `JACKETT_API_KEY`.
+- Identifiants des indexeurs français : dans Jackett, survolez le bouton « Copy Torznab Feed » d'un indexeur. L'URL contient `/indexers/<identifiant>/`. Une fois Mangaseerr démarré, la page **Réglages** liste aussi tous les identifiants configurés. Exemple : `JACKETT_FRENCH_INDEXERS=yggtorrent,sharewood`.
+- Catégories : laissez `JACKETT_CATEGORIES` vide au début. Si vous voyez trop de bruit, restreignez aux catégories livres/comics de vos indexeurs (ex. `7000,7020,8000`).
+
+**Deluge**
+- `DELUGE_PASSWORD` est le mot de passe de la **Web UI**.
+- Plugin Label : Préférences → Plugins → cochez **Label**. S'il est désactivé, le label est simplement ignoré, avec un avertissement dans les logs.
+- La Web UI doit être connectée à un démon. Si ce n'est pas le cas, Mangaseerr tente de se connecter au premier hôte de la liste (Connection Manager).
+
+**Komga** (optionnel)
+- Compte → **Clés API** → créez une clé : elle va dans `KOMGA_API_KEY`.
+- Créez une bibliothèque qui pointe sur le dossier où Deluge télécharge les manga.
+
+### 2. Aligner les montages de volumes ⚠️
+
+C'est le point qui fait échouer le plus d'installations. Les chemins saisis dans Mangaseerr sont ceux **vus par le conteneur Deluge**, et Komga doit voir les mêmes fichiers. L'idéal est le **même chemin dans les deux conteneurs** :
+
+```yaml
+# conteneur Deluge
+volumes:
+  - /media/HDD-Storage/Manga:/media/HDD-Storage/Manga
+# conteneur Komga
+volumes:
+  - /media/HDD-Storage/Manga:/media/HDD-Storage/Manga
+```
+
+Le dossier racine dans Mangaseerr (`/media/HDD-Storage/Manga`) et la racine de la bibliothèque Komga sont alors identiques, et Mangaseerr propose l'association tout seul.
+
+Si les chemins diffèrent (par ex. `/downloads/manga` côté Deluge et `/data/manga` côté Komga), faites l'association **à la main** dans Réglages. Mangaseerr la propose quand le dernier dossier du chemin a le même nom.
+
+### 3. Déployer
+
+Dans Portainer → Stacks → Add stack → **Repository**, ou en ligne de commande sur le NAS, avec ce dépôt :
+
+```bash
+cp .env.example .env
+```
+
+Remplissez ensuite `.env` (au minimum `JACKETT_URL`, `JACKETT_API_KEY`, `DELUGE_URL`, `DELUGE_PASSWORD`, `DELUGE_DOWNLOAD_DIR`), puis :
+
+```bash
+docker compose up -d --build
+```
+
+- Les données (SQLite et cache des couvertures) vont dans `/DATA/AppData/mangaseerr`.
+- L'image tourne en `user: "0:0"`, sans PUID/PGID.
+- Si une variable obligatoire manque, le conteneur s'arrête avec un message qui la nomme : voir `docker logs mangaseerr`.
+
+Avec l'éditeur web de Portainer, collez `docker-compose.yml` et saisissez les variables dans « Environment variables » au lieu d'utiliser `env_file`.
+
+### 4. Premier lancement
+
+1. Ouvrez `http://<IP_NAS>:8080`.
+2. **Réglages** :
+   - vérifiez l'état des services ;
+   - associez chaque dossier racine à sa bibliothèque Komga ;
+   - si besoin, ajoutez d'autres dossiers racine (« Shonen », « Seinen »…).
+3. Le dossier racine initial vient de `DELUGE_DOWNLOAD_DIR`.
+
+## Checklist de vérification
+
+- [ ] `docker logs mangaseerr` : `Mangaseerr … démarré`, aucune erreur de configuration.
+- [ ] `docker ps` : le conteneur est `healthy`.
+- [ ] Réglages → état des services : Jackett, Deluge, MangaDex et Komga en vert. Sinon, le message indique quoi corriger.
+- [ ] Réglages → indexeurs Jackett : vos indexeurs français sont marqués « FR ».
+- [ ] Réglages → chaque dossier racine est associé à une bibliothèque Komga.
+- [ ] Rechercher une série, ouvrir la fiche : des résultats VF apparaissent.
+- [ ] « Meilleur résultat » (ou un choix manuel) : le torrent apparaît dans Deluge, dans `<racine>/<Titre>/`, avec le label.
+- [ ] Demandes : la progression se met à jour toute seule.
+- [ ] Dans les ~2 minutes après la fin du téléchargement : état « Disponible dans Komga » et bouton « Ouvrir dans Komga » fonctionnel.
+- [ ] Mettre en attente une série introuvable, puis cliquer « Relancer maintenant » : la date et le résultat de la tentative s'affichent.
+
+## Dépannage
+
+| Message | Cause probable |
+|---|---|
+| Clé API Jackett invalide | Clé recopiée avec une espace, ou régénérée dans Jackett |
+| Aucun démon Deluge connecté | La Web UI n'a pas d'hôte (Connection Manager), ou deluged est arrêté |
+| Mot de passe Deluge refusé | C'est le mot de passe de la Web UI, pas celui d'un compte du démon |
+| Dossier racine non associé à une bibliothèque Komga | Réglages → associer le dossier |
+| Série introuvable dans Komga après le scan | Komga ne voit pas le même dossier que Deluge (voir « Aligner les montages ») ; corrigez, puis « Scanner maintenant » |
+| Limite MangaDex atteinte | Attendez quelques secondes ; Mangaseerr limite déjà le débit à ~5 requêtes/s |
+
+Les détails techniques sont dans les logs (`LOG_LEVEL=DEBUG` pour plus de détails). Les clés API n'y apparaissent jamais.
+
+## Variables d'environnement
+
+Voir [`.env.example`](.env.example). Les variables Komga sont optionnelles : sans `KOMGA_URL`, toutes les fonctions Komga sont désactivées.
+
+## Développement
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+Sans Python 3.12 en local, les tests tournent dans Docker :
+
+```bash
+docker run --rm -v "$PWD:/src" -w /src python:3.12-slim sh -c "pip install -q -r requirements-dev.txt && pytest -q"
+```
+
+Architecture : [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Les modules de détection et de score (`app/core/`) sont purs et testés sans I/O.

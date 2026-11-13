@@ -1,0 +1,10 @@
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+node_modules/
+.impeccable/questions/
+.impeccable/review/
+.gemini/
+dist/

@@ -1,0 +1,36 @@
+# Stack Portainer pour Mangaseerr (image Docker Hub, rien à construire sur le NAS).
+# Portainer > Stacks > Add stack > Web editor : coller ce fichier, puis renseigner
+# les variables dans « Environment variables » (voir deploy/DEPLOIEMENT.md).
+services:
+  mangaseerr:
+    image: balaiduckman2/mangaseerr:0.1.0
+    container_name: mangaseerr
+    user: "0:0"
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:${PORT:-8080}"
+    volumes:
+      - /DATA/AppData/mangaseerr:/data
+    environment:
+      TZ: Europe/Paris
+      PORT: ${PORT:-8080}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Jackett (obligatoire)
+      JACKETT_URL: ${JACKETT_URL}
+      JACKETT_API_KEY: ${JACKETT_API_KEY}
+      JACKETT_CATEGORIES: ${JACKETT_CATEGORIES:-}
+      JACKETT_FRENCH_INDEXERS: ${JACKETT_FRENCH_INDEXERS:-}
+      # Deluge (obligatoire) — DELUGE_DOWNLOAD_DIR = chemin VU PAR LE CONTENEUR DELUGE
+      DELUGE_URL: ${DELUGE_URL}
+      DELUGE_PASSWORD: ${DELUGE_PASSWORD}
+      DELUGE_DOWNLOAD_DIR: ${DELUGE_DOWNLOAD_DIR}
+      DELUGE_LABEL: ${DELUGE_LABEL:-mangaseerr}
+      # Komga (optionnel : KOMGA_URL vide = désactivé)
+      KOMGA_URL: ${KOMGA_URL:-}
+      KOMGA_PUBLIC_URL: ${KOMGA_PUBLIC_URL:-}
+      KOMGA_API_KEY: ${KOMGA_API_KEY:-}
+      KOMGA_USER: ${KOMGA_USER:-}
+      KOMGA_PASSWORD: ${KOMGA_PASSWORD:-}
+      # Comportement
+      AUTO_MIN_SEEDERS: ${AUTO_MIN_SEEDERS:-2}
+      AUTO_SEARCH_HOUR: ${AUTO_SEARCH_HOUR:-3}

@@ -1,0 +1,14 @@
+services:
+  mangaseerr:
+    build: .
+    image: mangaseerr:latest
+    container_name: mangaseerr
+    user: "0:0"
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: Europe/Paris
+    ports:
+      - "${PORT:-8080}:${PORT:-8080}"
+    volumes:
+      - /DATA/AppData/mangaseerr:/data

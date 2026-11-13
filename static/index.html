@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Mangaseerr</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%2314171f'/%3E%3Crect y='22' width='32' height='10' fill='%23f4c400'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,700..900&family=Figtree:wght@400;600;700&display=swap">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand disp" href="#/">Mangaseerr</a>
+    <nav class="nav" aria-label="Navigation principale">
+      <a href="#/" data-nav="discover">Découvrir</a>
+      <a href="#/requests" data-nav="requests">Demandes <span class="count" id="req-count"></span></a>
+      <a href="#/settings" data-nav="settings">Réglages</a>
+    </nav>
+    <form class="search" role="search" id="search-form">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <label class="sr" for="search-input">Rechercher une série</label>
+      <input id="search-input" type="search" placeholder="Rechercher une série…" autocomplete="off" maxlength="200">
+    </form>
+  </header>
+  <div class="status-banner" id="status-banner" role="status" aria-live="polite"></div>
+  <div id="app"></div>
+  <div class="toasts" id="toasts" aria-live="assertive"></div>
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,227 @@
+"""Demandes : envoi à Deluge, suivi de l'état, suppression."""
+from __future__ import annotations
+
+import logging
+import sqlite3
+from dataclasses import dataclass
+
+from ..context import Context
+from ..core import paths
+from ..core.bencode import info_hash, magnet_infohash, torrent_name
+from ..core.torznab import TorrentResult
+from ..db import (ACTIVE_STATUSES, AVAILABLE, COMPLETED, DOWNLOADING, SCANNING, SENT, WAITING, now_iso)
+from ..errors import AppError, message_for
+from . import catalog, torrents
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class SeriesRef:
+    mangadex_id: str
+    title: str  # titre affiché (FR sinon principal)
+    title_main: str
+    title_fr: str | None
+    folder_name: str
+    cover_file: str | None
+
+    @classmethod
+    def from_series(cls, s: dict) -> "SeriesRef":
+        return cls(s["id"], s["display_title"], s["title"], s.get("title_fr"),
+                   paths.sanitize_folder_name(s["display_title"]), s.get("cover_file"))
+
+    @classmethod
+    def from_row(cls, r: dict) -> "SeriesRef":
+        return cls(r["mangadex_id"], r["title"], r["title_main"], r["title_fr"], r["folder_name"], r["cover_file"])
+
+
+async def resolve_root(ctx: Context, root_id: int | None) -> dict:
+    root = await ctx.db.get_root(root_id)
+    if root is None:
+        raise AppError("ROOT_NOT_FOUND" if root_id is not None else "NO_ROOT")
+    return root
+
+
+async def send_from_token(ctx: Context, token: str, root_id: int | None, mode: str) -> dict:
+    stored = torrents.resolve(ctx, token)
+    if mode == "best":
+        # Revérification côté serveur : le front ne peut pas forcer un envoi « auto ».
+        if not torrents.is_best(ctx, stored) or not stored.analysis.trusted:
+            raise AppError("NO_TRUSTED_RESULT")
+    root = await resolve_root(ctx, root_id)
+    series = SeriesRef.from_series(await catalog.get_series_raw(ctx, stored.mangadex_id))
+    return await dispatch(ctx, series, root, stored.result, source="manual")
+
+
+async def dispatch(ctx: Context, series: SeriesRef, root: dict, result: TorrentResult, *, source: str,
+                   search_query: str | None = None) -> dict:
+    """Envoie un résultat à Deluge et enregistre/actualise la demande de la série."""
+    async with ctx.series_locks[series.mangadex_id]:
+        existing = await ctx.db.get_request_by_series(series.mangadex_id)
+        if existing and existing["status"] != WAITING:
+            raise AppError("ALREADY_REQUESTED")
+        known_hash = result.infohash or magnet_infohash(result.magnet or "")
+        if known_hash and await ctx.db.get_request_by_hash(known_hash):
+            raise AppError("ALREADY_REQUESTED")
+
+        if result.link:
+            kind, payload = await ctx.jackett.fetch_torrent(result.link)
+        elif result.magnet:
+            kind, payload = "magnet", result.magnet
+        else:
+            raise AppError("TORRENT_DOWNLOAD_FAILED", detail="ni lien ni magnet")
+
+        computed = info_hash(payload) if kind == "file" else magnet_infohash(payload)
+        if computed and computed != known_hash and await ctx.db.get_request_by_hash(computed):
+            raise AppError("ALREADY_REQUESTED")
+
+        dest = paths.destination(root["path"], series.folder_name)
+        filename = (torrent_name(payload) if kind == "file" else None) or f"{series.folder_name}.torrent"
+        torrent_id = await ctx.deluge.add_torrent(kind, payload, filename, {"download_location": dest})
+        infohash = (torrent_id or computed or known_hash or "").lower() or None
+        if torrent_id and ctx.settings.deluge_label:
+            await ctx.deluge.apply_label(torrent_id, ctx.settings.deluge_label)
+        log.info("Envoyé à Deluge (%s) : %s -> %s", source, result.title, dest)
+
+        fields = dict(
+            title=series.title, title_main=series.title_main, title_fr=series.title_fr,
+            folder_name=series.folder_name, cover_file=series.cover_file,
+            root_folder_id=root["id"], destination=dest, status=SENT, source=source,
+            infohash=infohash, torrent_title=result.title, indexer=result.indexer,
+            size_bytes=result.size, sent_at=now_iso(), komga_error=None,
+        )
+        if search_query:
+            fields["search_query"] = search_query
+        try:
+            if existing:
+                await ctx.db.update_request(existing["id"], **fields)
+                request_id = existing["id"]
+            else:
+                request_id = await ctx.db.insert_request(mangadex_id=series.mangadex_id, **fields)
+        except sqlite3.IntegrityError as exc:
+            raise AppError("ALREADY_REQUESTED", detail=str(exc)) from exc
+        return await ctx.db.get_request(request_id)
+
+
+# ---- suivi --------------------------------------------------------------------
+
+LIVE_LABELS = {
+    "downloading": "Téléchargement",
+    "seeding": "Seed",
+    "paused": "En pause",
+    "error": "Erreur Deluge",
+    "missing": "Introuvable dans Deluge",
+    "queued": "En file d'attente",
+    "checking": "Vérification",
+    "completed": "Terminé",
+    "scanning": "Scan Komga en cours",
+    "available": "Disponible dans Komga",
+    "unknown": "État Deluge inconnu",
+}
+
+
+def live_state(row: dict, st: dict | None, deluge_ok: bool) -> str:
+    if row["status"] == AVAILABLE:
+        return "available"
+    if not deluge_ok:
+        return "unknown"
+    if st is None:
+        return "missing"
+    state = (st.get("state") or "").lower()
+    finished = st.get("is_finished") or (st.get("progress") or 0) >= 100
+    if state == "error":
+        return "error"
+    if row["status"] == SCANNING:
+        return "scanning"
+    if state == "paused":
+        return "completed" if finished else "paused"
+    if state == "seeding" or finished:
+        return "seeding"
+    if state in ("queued",):
+        return "queued"
+    if state in ("checking", "allocating", "moving"):
+        return "checking"
+    return "downloading"
+
+
+async def apply_deluge_status(ctx: Context, rows: list[dict], statuses: dict[str, dict]) -> None:
+    """Fait avancer sent → downloading → completed d'après Deluge."""
+    for row in rows:
+        if row["status"] not in (SENT, DOWNLOADING) or not row["infohash"]:
+            continue
+        st = statuses.get(row["infohash"])
+        if st is None:
+            continue
+        finished = st.get("is_finished") or (st.get("progress") or 0) >= 100
+        if finished:
+            await ctx.db.update_request(row["id"], status=COMPLETED, completed_at=now_iso())
+            row["status"] = COMPLETED
+            log.info("Téléchargement terminé : %s", row["title"])
+        elif row["status"] == SENT:
+            await ctx.db.update_request(row["id"], status=DOWNLOADING)
+            row["status"] = DOWNLOADING
+
+
+def _public_row(ctx: Context, row: dict) -> dict:
+    return {
+        "id": row["id"],
+        "mangadex_id": row["mangadex_id"],
+        "title": row["title"],
+        "cover_url": catalog.cover_url(row["mangadex_id"], row["cover_file"]),
+        "destination": row["destination"],
+        "status": row["status"],
+        "source": row["source"],
+        "torrent_title": row["torrent_title"],
+        "indexer": row["indexer"],
+        "size": row["size_bytes"],
+        "created_at": row["created_at"],
+        "sent_at": row["sent_at"],
+        "completed_at": row["completed_at"],
+        "komga_url": ctx.komga_link(row["komga_series_id"]),
+        "komga_error": message_for(row["komga_error"]),
+        "komga_error_code": row["komga_error"],
+        "search_query": row["search_query"],
+        "last_search_at": row["last_search_at"],
+        "last_search_result": row["last_search_result"],
+    }
+
+
+async def list_requests(ctx: Context) -> dict:
+    active = await ctx.db.requests_by_status(*ACTIVE_STATUSES)
+    waiting = await ctx.db.requests_by_status(WAITING)
+    statuses: dict[str, dict] = {}
+    deluge_error = None
+    hashes = [r["infohash"] for r in active if r["infohash"] and r["status"] != AVAILABLE]
+    if hashes:
+        try:
+            statuses = await ctx.deluge.torrents_status(hashes)
+            await apply_deluge_status(ctx, active, statuses)
+        except AppError as exc:
+            deluge_error = exc.message
+    items = []
+    for row in active:
+        st = statuses.get(row["infohash"] or "")
+        state = live_state(row, st, deluge_error is None)
+        item = _public_row(ctx, row)
+        item.update(
+            live_state=state,
+            live_label=LIVE_LABELS[state],
+            # progression inconnue (torrent perdu, Deluge muet) : None, jamais un faux 0 %
+            progress=round(st.get("progress", 0), 1) if st else (100.0 if row["status"] == AVAILABLE else None),
+            speed=st.get("download_payload_rate") if st else None,
+            eta=st.get("eta") if st else None,
+            can_scan=ctx.komga_enabled and row["status"] in (COMPLETED, SCANNING, AVAILABLE),
+        )
+        items.append(item)
+    return {
+        "active": items,
+        "waiting": [_public_row(ctx, r) for r in waiting],
+        "deluge_error": deluge_error,
+        "komga_enabled": ctx.komga_enabled,
+    }
+
+
+async def remove(ctx: Context, request_id: int) -> None:
+    """Retire de la liste uniquement : le torrent et les fichiers restent dans Deluge."""
+    if not await ctx.db.delete_request(request_id):
+        raise AppError("REQUEST_NOT_FOUND")

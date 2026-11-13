@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-13T00:00:00Z",
+  "title": "Design System: Mangaseerr",
+  "extensions": {
+    "colorMeta": {
+      "obi-jaune": { "role": "primary", "displayName": "Jaune obi", "canonical": "#f4c400", "tonalRamp": ["oklch(25% 0.05 92)", "oklch(36% 0.08 92)", "oklch(48% 0.11 92)", "oklch(60% 0.14 92)", "oklch(72% 0.16 92)", "oklch(84% 0.17 92)", "oklch(90% 0.11 92)", "oklch(96% 0.05 92)"] },
+      "obi-vert": { "role": "secondary", "displayName": "Vert reliure", "canonical": "#17703f", "tonalRamp": ["oklch(18% 0.04 152)", "oklch(28% 0.07 152)", "oklch(38% 0.09 152)", "oklch(47% 0.11 152)", "oklch(60% 0.12 152)", "oklch(72% 0.10 152)", "oklch(85% 0.06 152)", "oklch(95% 0.02 152)"] },
+      "obi-orange": { "role": "secondary", "displayName": "Orange brûlé", "canonical": "#b8470d", "tonalRamp": ["oklch(18% 0.05 43)", "oklch(30% 0.09 43)", "oklch(42% 0.13 43)", "oklch(55% 0.16 43)", "oklch(66% 0.14 43)", "oklch(77% 0.10 43)", "oklch(87% 0.05 43)", "oklch(95% 0.02 43)"] },
+      "obi-rouge": { "role": "secondary", "displayName": "Rouge brique", "canonical": "#b42d22", "tonalRamp": ["oklch(18% 0.05 29)", "oklch(29% 0.10 29)", "oklch(40% 0.14 29)", "oklch(51% 0.17 29)", "oklch(63% 0.15 29)", "oklch(75% 0.10 29)", "oklch(86% 0.05 29)", "oklch(95% 0.02 29)"] },
+      "encre": { "role": "neutral", "displayName": "Encre bleu-noir", "canonical": "#14171f", "tonalRamp": ["oklch(15% 0.012 265)", "oklch(20% 0.015 265)", "oklch(32% 0.015 265)", "oklch(45% 0.015 265)", "oklch(58% 0.012 265)", "oklch(70% 0.010 265)", "oklch(83% 0.008 265)", "oklch(95% 0.004 265)"] },
+      "papier-couche": { "role": "neutral", "displayName": "Papier couché froid", "canonical": "#f2f3ef", "tonalRamp": ["oklch(15% 0.004 120)", "oklch(27% 0.005 120)", "oklch(40% 0.006 120)", "oklch(53% 0.006 120)", "oklch(66% 0.006 120)", "oklch(79% 0.006 120)", "oklch(90% 0.006 120)", "oklch(96% 0.006 120)"] },
+      "filet": { "role": "neutral", "displayName": "Filet", "canonical": "#d9dbd4" },
+      "creux": { "role": "neutral", "displayName": "Creux", "canonical": "#e9eae4" },
+      "focus": { "role": "neutral", "displayName": "Bleu focus", "canonical": "#1f5fd6" }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Titre de page et titre de la fiche série, Archivo condensé en capitales." },
+      "headline": { "displayName": "Headline", "purpose": "Têtes de section et titres d'états vides." },
+      "obi": { "displayName": "Obi", "purpose": "Texte des bandeaux d'état sur les couvertures, taille liée à la largeur de la couverture." },
+      "tag": { "displayName": "Tag / tampon", "purpose": "Tags d'état, ceinture du meilleur résultat, étapes de demande." },
+      "body": { "displayName": "Body", "purpose": "Texte courant Figtree, chiffres tabulaires." },
+      "body-compact": { "displayName": "Body compact", "purpose": "Lignes de torrents, titres d'affiches, synopsis, encarts." },
+      "label": { "displayName": "Label", "purpose": "Méta, libellés de champs, compteurs." }
+    },
+    "shadows": [
+      { "name": "toast", "value": "0 8px 24px rgba(0, 0, 0, .18)", "purpose": "Seule élévation du système : détacher un toast flottant." },
+      { "name": "nav-active", "value": "inset 0 -3px var(--obi-yellow)", "purpose": "Soulignement jaune de l'onglet courant, pas une élévation." }
+    ],
+    "motion": [
+      { "name": "ease-obi", "value": "cubic-bezier(.16, 1, .3, 1)", "purpose": "Courbe unique : bandeau, zoom de couverture, progression, toasts." },
+      { "name": "obi-in", "value": "translateY(100%) -> none, 420ms", "purpose": "Le bandeau qui se pose quand un état apparaît." },
+      { "name": "cover-zoom", "value": "scale(1.03), 300ms", "purpose": "Survol d'une affiche." },
+      { "name": "progress", "value": "width 600ms", "purpose": "Avancée de la barre de téléchargement." },
+      { "name": "toast-in", "value": "opacity 0 + translateY(8px) -> none, 320ms", "purpose": "Entrée d'un toast." },
+      { "name": "control", "value": "150ms", "purpose": "Couleurs de fond, texte et contour des boutons." }
+    ],
+    "breakpoints": [
+      { "name": "sheet-narrow", "value": "1180px" },
+      { "name": "single-pane", "value": "980px" },
+      { "name": "mobile", "value": "720px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Bouton principal",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Action par défaut, encre pleine.",
+      "html": "<button class=\"ds-btn\">Envoyer</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 3px; border: 1px solid var(--ink, #14171f); background: var(--ink, #14171f); color: var(--ground, #f2f3ef); font: 600 15px Figtree, system-ui, sans-serif; cursor: pointer; transition: background-color 150ms, color 150ms, border-color 150ms; } .ds-btn:hover { background: var(--ink-2, #4b505b); border-color: var(--ink-2, #4b505b); } .ds-btn:focus-visible { outline: 2px solid var(--focus, #1f5fd6); outline-offset: 2px; }"
+    },
+    {
+      "name": "Bouton obi",
+      "kind": "button",
+      "refersTo": "button-obi",
+      "description": "L'action recommandée de la vue, en jaune obi.",
+      "html": "<button class=\"ds-btn-obi\">Meilleur résultat</button>",
+      "css": ".ds-btn-obi { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 3px; border: 1px solid var(--obi-yellow, #f4c400); background: var(--obi-yellow, #f4c400); color: var(--on-yellow, #14171f); font: 600 15px Figtree, system-ui, sans-serif; cursor: pointer; transition: background-color 150ms, border-color 150ms; } .ds-btn-obi:hover { background: #e2b600; border-color: #e2b600; } .ds-btn-obi:focus-visible { outline: 2px solid var(--focus, #1f5fd6); outline-offset: 2px; }"
+    },
+    {
+      "name": "Bouton fantôme",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Action secondaire, contour filet.",
+      "html": "<button class=\"ds-btn-ghost\">Relancer</button>",
+      "css": ".ds-btn-ghost { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 3px; border: 1px solid var(--line, #d9dbd4); background: transparent; color: var(--ink, #14171f); font: 600 15px Figtree, system-ui, sans-serif; cursor: pointer; transition: border-color 150ms; } .ds-btn-ghost:hover { border-color: var(--ink, #14171f); } .ds-btn-ghost:focus-visible { outline: 2px solid var(--focus, #1f5fd6); outline-offset: 2px; }"
+    },
+    {
+      "name": "Champ",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Champ texte sur feuille, focus encre + halo jaune.",
+      "html": "<input class=\"ds-field\" placeholder=\"Requête\">",
+      "css": ".ds-field { height: 36px; border: 1px solid var(--line, #d9dbd4); border-radius: 3px; background: var(--surface, #fff); color: var(--ink, #14171f); padding: 0 10px; font: 400 15px Figtree, system-ui, sans-serif; } .ds-field::placeholder { color: var(--ink-2, #4b505b); } .ds-field:focus { outline: none; border-color: var(--ink, #14171f); box-shadow: 0 0 0 2px var(--select, #f4c40066); }"
+    },
+    {
+      "name": "Barre d'outils",
+      "kind": "nav",
+      "refersTo": "topbar",
+      "description": "Barre encre de 64px, onglet courant souligné de jaune.",
+      "html": "<header class=\"ds-topbar\"><a class=\"ds-brand\" href=\"#\">Mangaseerr</a><nav class=\"ds-nav\"><a href=\"#\" aria-current=\"page\">Découvrir</a><a href=\"#\">Demandes <span class=\"ds-count\">3</span></a><a href=\"#\">Réglages</a></nav></header>",
+      "css": ".ds-topbar { height: 64px; display: flex; align-items: center; gap: 28px; padding: 0 28px; background: var(--chrome, #14171f); color: var(--chrome-ink, #fff); } .ds-brand { font: 800 24px Archivo, 'Arial Narrow', sans-serif; font-stretch: 75%; text-transform: uppercase; letter-spacing: .01em; color: var(--chrome-ink, #fff); text-decoration: none; } .ds-nav { display: flex; gap: 22px; height: 100%; } .ds-nav a { display: flex; align-items: center; gap: 6px; height: 100%; color: var(--chrome-ink-2, #b8bcc6); font: 600 15px Figtree, system-ui, sans-serif; text-decoration: none; box-shadow: inset 0 -3px transparent; } .ds-nav a:hover { color: var(--chrome-ink, #fff); } .ds-nav a[aria-current=page] { color: var(--chrome-ink, #fff); box-shadow: inset 0 -3px var(--obi-yellow, #f4c400); } .ds-nav a:focus-visible { outline: 2px solid var(--focus, #1f5fd6); outline-offset: 2px; } .ds-count { font-size: 13px; color: var(--chrome-ink-2, #b8bcc6); }"
+    },
+    {
+      "name": "Affiche avec bandeau",
+      "kind": "custom",
+      "refersTo": "obi-band",
+      "description": "Signature : couverture 2/3 ceinturée d'une bande d'état pleine.",
+      "html": "<a class=\"ds-poster\" href=\"#\"><div class=\"ds-cover\"><div class=\"ds-obi\">Dans Komga</div></div><div class=\"ds-t\">Blue Period</div><div class=\"ds-meta\">2017 · En cours</div></a>",
+      "css": ".ds-poster { display: block; width: 140px; text-decoration: none; color: var(--ink, #14171f); } .ds-cover { position: relative; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 2px; background: var(--sunk, #e9eae4); container-type: inline-size; } .ds-obi { position: absolute; left: 0; right: 0; bottom: 0; min-height: 24px; height: 19%; display: flex; align-items: center; justify-content: center; padding: 0 4px; background: var(--obi-green, #17703f); color: var(--on-color, #fff); font-family: Archivo, 'Arial Narrow', sans-serif; font-stretch: 62%; font-weight: 900; font-size: clamp(12px, 12.5cqw, 19px); text-transform: uppercase; letter-spacing: .02em; line-height: 1; white-space: nowrap; animation: ds-obi-in 420ms cubic-bezier(.16, 1, .3, 1) both; } @keyframes ds-obi-in { from { transform: translateY(100%); } to { transform: none; } } .ds-poster:focus-visible { outline: 2px solid var(--focus, #1f5fd6); outline-offset: 2px; } .ds-t { margin-top: 7px; font: 600 14px/1.3 Figtree, system-ui, sans-serif; } .ds-meta { font: 400 13px Figtree, system-ui, sans-serif; color: var(--ink-2, #4b505b); }"
+    },
+    {
+      "name": "Tag d'état",
+      "kind": "chip",
+      "refersTo": "tag",
+      "description": "État dans la fiche série, même grammaire que le bandeau.",
+      "html": "<span class=\"ds-tag\">Demandée</span>",
+      "css": ".ds-tag { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 2px; background: var(--obi-yellow, #f4c400); color: var(--on-yellow, #14171f); font-family: Archivo, 'Arial Narrow', sans-serif; font-stretch: 70%; font-weight: 900; font-size: 14px; text-transform: uppercase; letter-spacing: .02em; }"
+    },
+    {
+      "name": "Frise d'étapes",
+      "kind": "custom",
+      "refersTo": "step",
+      "description": "Étapes tamponnées d'une demande ; rien ne disparaît.",
+      "html": "<div class=\"ds-steps\"><span class=\"ds-step done\">Envoyée</span><span class=\"ds-step now\">Téléchargée</span><span class=\"ds-step\">Scannée</span><span class=\"ds-step\">Dans Komga</span></div>",
+      "css": ".ds-steps { display: flex; gap: 4px; flex-wrap: wrap; } .ds-step { font-family: Archivo, 'Arial Narrow', sans-serif; font-stretch: 70%; font-weight: 800; font-size: 13px; text-transform: uppercase; letter-spacing: .02em; padding: 2px 8px; border: 1px solid var(--line, #d9dbd4); color: var(--ink-2, #4b505b); border-radius: 2px; } .ds-step.done { border-color: var(--ink, #14171f); color: var(--ink, #14171f); } .ds-step.now { background: var(--obi-yellow, #f4c400); border-color: var(--obi-yellow, #f4c400); color: var(--on-yellow, #14171f); }"
+    },
+    {
+      "name": "Encart",
+      "kind": "card",
+      "refersTo": "notice",
+      "description": "Message contextuel sur teinte d'état, sans ombre.",
+      "html": "<div class=\"ds-notice\">Aucun dossier racine : ajoutez-en un pour pouvoir envoyer des torrents.</div>",
+      "css": ".ds-notice { padding: 10px 12px; border-radius: 3px; background: var(--tint-orange, #fde9dc); color: var(--ink, #14171f); font: 400 14px Figtree, system-ui, sans-serif; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Le Bandeau",
+    "overview": "L'état d'une série se lit comme l'obi, la bande de papier glissée autour d'un tome relié : une bande de couleur pleine posée en bas de l'affiche, composée en capitales condensées très grasses. Tout le reste de l'interface est du papier couché froid et de l'encre bleu-noir, pour que ces bandes soient la seule chose qui crie. Un état n'est dit qu'une fois, par sa bande.\n\nLa densité est celle d'un rayon de librairie : grilles d'affiches serrées, listes de torrents en colonnes tabulaires, filets de 1 px au lieu de cartes. L'outil est d'abord un poste de travail sur grand écran (grille à gauche, fiche série en panneau de 600 px à droite) et reste propre au téléphone, où le panneau prend toute la page.\n\nLe système refuse le tableau de bord sombre arrondi à la Overseerr : pas de barre latérale ardoise, pas de pastilles flottantes, pas d'accent indigo, pas de cartes ombrées.",
+    "keyCharacteristics": [
+      "Papier couché clair et encre bleu-noir ; barre d'outils pleine encre.",
+      "Quatre couleurs d'état pleines (jaune, vert, orange, rouge brique), réservées aux états.",
+      "Archivo condensé 800-900 en capitales pour titres, bandeaux et tampons ; Figtree pour tout le texte.",
+      "Coins de 2-3 px, filets de 1 px, aucune ombre décorative.",
+      "Un seul geste de mouvement : le bandeau qui se pose."
+    ],
+    "rules": [
+      { "name": "The One State, One Band Rule", "body": "Les quatre couleurs pleines ne servent qu'à dire un état (via la table état → bandeau de `js/ui.js` : en attente → orange ; demandée, téléchargement, téléchargée → jaune ; dans Komga → vert ; introuvable, erreur → rouge). Jamais de décoration, jamais deux signaux pour le même état.", "section": "colors" },
+      { "name": "The Ink On Yellow Rule", "body": "Sur le jaune, le texte est l'encre ; sur vert, orange et rouge, il est blanc (on-color).", "section": "colors" },
+      { "name": "The Capitals Are Display Rule", "body": "Les capitales condensées sont réservées à Archivo (titres, bandeaux, tampons). Figtree reste en casse normale.", "section": "typography" },
+      { "name": "The Flat Paper Rule", "body": "Aucune ombre décorative sur une surface au repos. Ni cartes ombrées, ni survol qui soulève.", "section": "elevation" }
+    ],
+    "dos": [
+      "**Do** passer chaque état par la table état → bandeau et l'afficher une seule fois, en bande pleine.",
+      "**Do** mettre l'encre sur le jaune et le blanc sur vert, orange, rouge.",
+      "**Do** séparer les rangées par des filets de 1px plutôt que de créer des cartes.",
+      "**Do** dessiner les barres de score et de progression comme des rails droits proportionnels à la valeur exacte.",
+      "**Do** utiliser `cubic-bezier(.16, 1, .3, 1)` pour le bandeau, le zoom de couverture (1.03, 300ms) et la progression, et tout couper sous `prefers-reduced-motion`.",
+      "**Do** dessiner les icônes en SVG trait 2px, 18px, `currentColor`."
+    ],
+    "donts": [
+      "**Don't** reproduire le dashboard sombre arrondi façon Overseerr : barre latérale ardoise, pastilles flottantes, accent indigo.",
+      "**Don't** utiliser une couleur d'état comme décoration ou comme accent de marque.",
+      "**Don't** poser d'ombre sur une surface au repos ; seuls les toasts flottent.",
+      "**Don't** arrondir au-delà de 3px (hors pastilles de service).",
+      "**Don't** composer du texte courant en Archivo ni des titres en Figtree capitales.",
+      "**Don't** utiliser de dégradés de couleur ; le seul dégradé autorisé est le reflet neutre des squelettes de chargement."
+    ]
+  }
+}

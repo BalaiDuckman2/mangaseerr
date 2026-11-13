@@ -1,0 +1,96 @@
+"""Recherche de torrents (Jackett) + score + tokens opaques.
+
+Le lien Jackett contient la clé API : il reste côté serveur. Le navigateur ne reçoit
+qu'un token aléatoire qui pointe vers le résultat gardé en mémoire ~30 min.
+"""
+from __future__ import annotations
+
+import secrets
+from dataclasses import dataclass
+
+from ..context import Context
+from ..core import scoring
+from ..core.scoring import Analysis
+from ..core.torznab import TorrentResult
+from ..errors import AppError
+from . import catalog
+
+
+@dataclass(frozen=True)
+class StoredResult:
+    token: str
+    search_id: str
+    mangadex_id: str
+    result: TorrentResult
+    analysis: Analysis
+
+
+def analyze_all(ctx: Context, results: list[TorrentResult]) -> list[tuple[TorrentResult, Analysis]]:
+    s = ctx.settings
+    analyzed = [
+        (r, scoring.analyze(r.title, r.indexer_id, r.seeders,
+                            french_indexers=s.jackett_french_indexers, min_seeders=s.auto_min_seeders))
+        for r in results
+    ]
+    return scoring.rank(analyzed)
+
+
+def default_query(series: dict) -> str:
+    return series.get("title_fr") or series.get("title") or ""
+
+
+def public_item(stored: StoredResult) -> dict:
+    r, a = stored.result, stored.analysis
+    return {
+        "token": stored.token,
+        "title": r.title,
+        "size": r.size,
+        "seeders": r.seeders,
+        "leechers": r.leechers,
+        "date": r.pub_date,
+        "indexer": r.indexer,
+        "score": a.score,
+        "badges": list(a.badges),
+        "vf": a.vf,
+        "trusted": a.trusted,
+        "reason": a.reason,
+    }
+
+
+async def search(ctx: Context, mangadex_id: str, query: str | None = None, all_languages: bool = False) -> dict:
+    series = await catalog.get_series_raw(ctx, mangadex_id)
+    q = (query or "").strip() or default_query(series)
+    ranked = analyze_all(ctx, await ctx.jackett.search(q))
+    best, best_reason = scoring.choose_best(ranked)
+
+    search_id = secrets.token_urlsafe(8)
+    stored: list[StoredResult] = []
+    best_token = None
+    for r, a in ranked:
+        item = StoredResult(secrets.token_urlsafe(16), search_id, mangadex_id, r, a)
+        ctx.results.set(item.token, item)
+        stored.append(item)
+        if best is not None and r is best[0]:
+            best_token = item.token
+    ctx.results.set(("best", search_id), best_token)
+
+    visible = [s for s in stored if all_languages or s.analysis.vf]
+    return {
+        "query": q,
+        "total": len(stored),
+        "hidden": len(stored) - len(visible),
+        "results": [public_item(s) for s in visible],
+        "best": public_item(next(s for s in stored if s.token == best_token)) if best_token else None,
+        "best_reason": best_reason,
+    }
+
+
+def resolve(ctx: Context, token: str) -> StoredResult:
+    stored = ctx.results.get(token)
+    if stored is None:
+        raise AppError("TOKEN_EXPIRED")
+    return stored
+
+
+def is_best(ctx: Context, stored: StoredResult) -> bool:
+    return ctx.results.get(("best", stored.search_id)) == stored.token
