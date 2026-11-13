@@ -29,10 +29,16 @@ def to_series(data: dict) -> dict:
         fr = None
     description, desc_lang = pick_description(attrs.get("description"))
     cover = None
+    authors: list[str] = []
     for rel in data.get("relationships") or []:
-        if rel.get("type") == "cover_art":
-            cover = (rel.get("attributes") or {}).get("fileName")
-            break
+        rattrs = rel.get("attributes") or {}
+        if rel.get("type") == "cover_art" and cover is None:
+            cover = rattrs.get("fileName")
+        elif rel.get("type") in ("author", "artist") and rattrs.get("name") and rattrs["name"] not in authors:
+            authors.append(rattrs["name"])
+    # Titres utiles pour reconnaître les noms de release (FR, EN, romaji)
+    alt_titles = [v for entry in attrs.get("altTitles") or [] for lang, v in entry.items()
+                  if lang in ("fr", "en", "ja-ro") and v]
     status = attrs.get("status")
     return {
         "id": data.get("id"),
@@ -47,7 +53,17 @@ def to_series(data: dict) -> dict:
         "year": attrs.get("year"),
         "last_volume": attrs.get("lastVolume") or None,
         "content_rating": attrs.get("contentRating"),
+        "anilist_id": _int_or_none((attrs.get("links") or {}).get("al")),
+        "alt_titles": alt_titles[:30],
+        "authors": authors,
     }
+
+
+def _int_or_none(value) -> int | None:
+    try:
+        return int(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
 
 
 class MangaDexClient:
@@ -88,7 +104,8 @@ class MangaDexClient:
         raise AppError("MANGADEX_RATE_LIMITED")  # pragma: no cover
 
     def _base_params(self, limit: int, offset: int) -> list[tuple[str, str]]:
-        params = [("limit", str(limit)), ("offset", str(offset)), ("includes[]", "cover_art")]
+        params = [("limit", str(limit)), ("offset", str(offset)), ("includes[]", "cover_art"),
+                  ("includes[]", "author"), ("includes[]", "artist")]
         params += [("contentRating[]", r) for r in CONTENT_RATINGS]
         return params
 
@@ -118,8 +135,26 @@ class MangaDexClient:
         params = self._base_params(limit, offset) + [("title", query), ("order[relevance]", "desc")]
         return await self._list(params)
 
+    async def find_by_anilist(self, anilist_id: int, titles: list[str]) -> dict | None:
+        """Retrouve la fiche MangaDex d'une série AniList.
+
+        MangaDex stocke l'identifiant AniList dans `links.al` : on cherche par titre
+        (romaji, puis anglais, puis natif) et on ne retient que la fiche dont le
+        lien AniList correspond exactement — pas de devinette sur un titre proche.
+        """
+        seen: set[str] = set()
+        for title in titles:
+            if not title or title.lower() in seen:
+                continue
+            seen.add(title.lower())
+            page = await self.search(title, limit=10)
+            for s in page["items"]:
+                if s.get("anilist_id") == anilist_id:
+                    return s
+        return None
+
     async def get_manga(self, manga_id: str) -> dict:
-        params = [("includes[]", "cover_art")]
+        params = [("includes[]", "cover_art"), ("includes[]", "author"), ("includes[]", "artist")]
         resp = await self._send(f"{self.base_url}/manga/{manga_id}", params)
         data = resp.json().get("data") or {}
         series = to_series(data)

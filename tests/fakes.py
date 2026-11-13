@@ -16,6 +16,7 @@ KOMGA = "http://komga.test"
 KOMGA_PUBLIC = "https://komga.example.lan"
 TORZNAB = f"{JACKETT}/api/v2.0/indexers/all/results/torznab/api"
 
+ANILIST = "http://anilist.test/graphql"
 SERIES_ID = "a1c7c817-4e59-43b7-9365-09675a149a6f"
 OTHER_ID = "32d76d19-8a05-4db0-9fc2-e0b0648fe9d0"
 
@@ -60,9 +61,11 @@ def manga(id_=SERIES_ID, title="One Piece", fr="One Piece (FR)", cover="cover-ab
             "year": 1997,
             "lastVolume": "",
             "contentRating": "safe",
+            "links": {"al": "30013"} if id_ == SERIES_ID else {},
             **attrs,
         },
-        "relationships": [{"type": "cover_art", "id": "c1", "attributes": {"fileName": cover}}],
+        "relationships": [{"type": "cover_art", "id": "c1", "attributes": {"fileName": cover}},
+                          {"type": "author", "id": "a1", "attributes": {"name": "Eiichiro Oda"}}],
     }
 
 
@@ -76,6 +79,33 @@ def mock_mangadex(mock, *mangas):
         mock.get(f"{MD}/manga/{m['id']}").mock(return_value=httpx.Response(200, json={"result": "ok", "data": m}))
     mock.get(f"{MD}/manga").mock(return_value=httpx.Response(200, json=manga_list(*mangas)))
     mock.get(f"{MD}/ping").mock(return_value=httpx.Response(200, text="pong"))
+
+
+# ---- AniList -------------------------------------------------------------------
+
+def al_media(id_=30013, romaji="ONE PIECE", english="One Piece", volumes=None, status="RELEASING",
+             cover="bx30013-tZVlfBCHbrNL.jpg"):
+    return {
+        "id": id_, "title": {"romaji": romaji, "english": english, "native": "ワンピース"},
+        "synonyms": [], "status": status, "startDate": {"year": 1997}, "volumes": volumes, "chapters": None,
+        "genres": ["Action", "Adventure"], "averageScore": 89, "popularity": 200000,
+        "coverImage": {"large": f"https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/{cover}"},
+    }
+
+
+def mock_anilist(mock, *media):
+    media = media or (al_media(),)
+
+    def handler(request: httpx.Request):
+        body = json.loads(request.content)
+        if "Page(" in body["query"]:
+            return httpx.Response(200, json={"data": {"Page": {
+                "pageInfo": {"total": len(media), "hasNextPage": False}, "media": list(media)}}})
+        wanted = body["variables"].get("id")
+        found = next((m for m in media if m["id"] == wanted), None)
+        return httpx.Response(200, json={"data": {"Media": found}})
+
+    return mock.post(ANILIST).mock(side_effect=handler)
 
 
 # ---- Jackett -------------------------------------------------------------------

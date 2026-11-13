@@ -5,6 +5,8 @@ import math
 import re
 from dataclasses import dataclass, field
 
+from . import matching
+
 # Frontières « maison » : \b considère « _ » comme une lettre, or les noms de
 # release utilisent souvent « _ » et « . » comme séparateurs (ex. « One_Piece_FR »).
 _L = r"(?<![A-Za-z0-9])"
@@ -45,6 +47,9 @@ FORMAT_BONUS = 15.0
 PACK_BONUS = 10.0
 VF_BONUS = 5.0
 VIDEO_PENALTY = 100.0
+# Titre d'une autre série : pénalité plus forte que n'importe quel cumul de bonus
+MATCH_PENALTY = {matching.START: 0.0, matching.PARTIAL: 60.0, matching.NONE: 90.0}
+OTHER_SERIES = "Titre d'une autre série (ne commence pas par le titre recherché)"
 
 
 @dataclass(frozen=True)
@@ -59,6 +64,7 @@ class Analysis:
     trusted: bool
     reason: str | None  # pourquoi le résultat ne passe pas le seuil
     badges: tuple[str, ...] = field(default=())
+    match: str = matching.START  # correspondance du titre avec la série
 
 
 def detect_vf(title: str, indexer_id: str | None, french_indexers: frozenset[str] | set[str]) -> str | None:
@@ -107,10 +113,13 @@ def score(seeders: int, formats: tuple[str, ...], pack: bool, video: bool, vf: b
     return round(s, 1)
 
 
-def trust_reason(vf: bool, video: bool, formats: tuple[str, ...], pack: bool, seeders: int, min_seeders: int) -> str | None:
+def trust_reason(vf: bool, video: bool, formats: tuple[str, ...], pack: bool, seeders: int, min_seeders: int,
+                 match: str = matching.START) -> str | None:
     """Seuil de confiance pour un envoi sans relecture humaine (bouton « Meilleur
     résultat » et relance nocturne). Toutes les conditions sont nécessaires :
 
+    0. bonne série : le nom de release commence par le titre de la série
+       (voir core/matching.py — « Akira » ne doit pas envoyer « Dragon Ball… Akira Toriyama ») ;
     1. VF : c'est le périmètre de l'app, un tome dans une autre langue est inutile ;
     2. pas de vidéo : sur les trackers, les animes portent souvent le même titre
        que le manga, c'est la confusion la plus fréquente ;
@@ -121,6 +130,8 @@ def trust_reason(vf: bool, video: bool, formats: tuple[str, ...], pack: bool, se
 
     Renvoie None si le résultat passe, sinon la première raison d'échec.
     """
+    if match != matching.START:
+        return OTHER_SERIES
     if not vf:
         return "Pas en VF"
     if video:
@@ -132,13 +143,14 @@ def trust_reason(vf: bool, video: bool, formats: tuple[str, ...], pack: bool, se
     return None
 
 
-def analyze(title: str, indexer_id: str | None, seeders: int, *, french_indexers, min_seeders: int) -> Analysis:
+def analyze(title: str, indexer_id: str | None, seeders: int, *, french_indexers, min_seeders: int,
+            match: str = matching.START) -> Analysis:
     vf_source = detect_vf(title, indexer_id, french_indexers)
     vf = vf_source is not None
     formats = detect_formats(title)
     pack = is_pack(title)
     video = is_video(title)
-    reason = trust_reason(vf, video, formats, pack, seeders, min_seeders)
+    reason = trust_reason(vf, video, formats, pack, seeders, min_seeders, match)
     badges: list[str] = []
     if vf:
         badges.append("VF")
@@ -147,6 +159,8 @@ def analyze(title: str, indexer_id: str | None, seeders: int, *, french_indexers
         badges.append("Pack")
     if video:
         badges.append("Vidéo")
+    if match != matching.START:
+        badges.append("Autre série ?")
     return Analysis(
         vf=vf,
         vf_source=vf_source,
@@ -154,10 +168,11 @@ def analyze(title: str, indexer_id: str | None, seeders: int, *, french_indexers
         pack=pack,
         video=video,
         seeders=seeders,
-        score=score(seeders, formats, pack, video, vf),
+        score=round(score(seeders, formats, pack, video, vf) - MATCH_PENALTY[match], 1),
         trusted=reason is None,
         reason=reason,
         badges=tuple(badges),
+        match=match,
     )
 
 

@@ -1,6 +1,7 @@
 """Demandes : envoi à Deluge, suivi de l'état, suppression."""
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 from dataclasses import dataclass
@@ -24,15 +25,25 @@ class SeriesRef:
     title_fr: str | None
     folder_name: str
     cover_file: str | None
+    match_terms: str | None = None  # JSON {"titles": [...], "authors": [...]}
 
     @classmethod
     def from_series(cls, s: dict) -> "SeriesRef":
         return cls(s["id"], s["display_title"], s["title"], s.get("title_fr"),
-                   paths.sanitize_folder_name(s["display_title"]), s.get("cover_file"))
+                   paths.sanitize_folder_name(s["display_title"]), s.get("cover_file"),
+                   json.dumps(torrents.match_terms(s), ensure_ascii=False))
 
     @classmethod
     def from_row(cls, r: dict) -> "SeriesRef":
-        return cls(r["mangadex_id"], r["title"], r["title_main"], r["title_fr"], r["folder_name"], r["cover_file"])
+        return cls(r["mangadex_id"], r["title"], r["title_main"], r["title_fr"], r["folder_name"], r["cover_file"],
+                   r.get("match_terms"))
+
+    def terms(self) -> dict:
+        try:
+            data = json.loads(self.match_terms) if self.match_terms else None
+        except ValueError:
+            data = None
+        return data or {"titles": [t for t in (self.title_fr, self.title, self.title_main) if t], "authors": []}
 
 
 async def resolve_root(ctx: Context, root_id: int | None) -> dict:
@@ -85,7 +96,7 @@ async def dispatch(ctx: Context, series: SeriesRef, root: dict, result: TorrentR
 
         fields = dict(
             title=series.title, title_main=series.title_main, title_fr=series.title_fr,
-            folder_name=series.folder_name, cover_file=series.cover_file,
+            folder_name=series.folder_name, cover_file=series.cover_file, match_terms=series.match_terms,
             root_folder_id=root["id"], destination=dest, status=SENT, source=source,
             infohash=infohash, torrent_title=result.title, indexer=result.indexer,
             size_bytes=result.size, sent_at=now_iso(), komga_error=None,

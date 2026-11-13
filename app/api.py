@@ -13,13 +13,14 @@ from pydantic import BaseModel, Field
 
 from .context import Context
 from .errors import AppError
-from .services import catalog, komga_sync, requests, roots, status, torrents, watchlist
+from .services import catalog, discovery, komga_sync, requests, roots, status, torrents, watchlist
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 COVER_RE = re.compile(r"^[A-Za-z0-9-]{1,80}\.(?:jpg|jpeg|png|webp|gif)$")
+ANILIST_COVER_RE = re.compile(r"^[A-Za-z0-9-]{1,80}\.(?:jpg|jpeg|png|webp)$")
 
 
 def ctx_of(request: Request) -> Context:
@@ -34,9 +35,20 @@ def check_series_id(series_id: str) -> str:
 
 # ---- catalogue -------------------------------------------------------------------
 
-@router.get("/discover/{kind}")
-async def discover(request: Request, kind: Literal["popular", "recent"], offset: int = Query(0, ge=0, le=9000)):
-    return await catalog.discover(ctx_of(request), kind, offset)
+@router.get("/discover")
+async def discover_meta():
+    return discovery.meta()
+
+
+@router.get("/discover/{key}")
+async def discover_section(request: Request, key: str, genre: str | None = Query(None, max_length=40),
+                           page: int = Query(1, ge=1, le=50)):
+    return await discovery.section(ctx_of(request), key, genre, page)
+
+
+@router.get("/anilist/{anilist_id}/resolve")
+async def anilist_resolve(request: Request, anilist_id: int):
+    return {"mangadex_id": await discovery.resolve(ctx_of(request), anilist_id)}
 
 
 @router.get("/search")
@@ -162,24 +174,38 @@ async def get_status(request: Request):
 
 # ---- couvertures -----------------------------------------------------------------
 
-@router.get("/covers/{series_id}/{file_name}")
-async def cover(request: Request, series_id: str, file_name: str):
-    # Validation stricte : empêche toute traversée de chemin ou requête arbitraire.
-    if not UUID_RE.match(series_id) or not COVER_RE.match(file_name):
-        return Response(status_code=404)
-    ctx = ctx_of(request)
-    folder = os.path.join(ctx.settings.data_dir, "covers", series_id)
-    path = os.path.join(folder, f"{file_name}.512.jpg")
-    headers = {"Cache-Control": "public, max-age=604800, immutable"}
+async def _cached_cover(folder: str, name: str, fetch, label: str) -> Response:
+    path = os.path.join(folder, name)
     if not os.path.exists(path):
         try:
-            data = await ctx.mangadex.cover(series_id, file_name)
+            data = await fetch()
         except AppError as exc:
-            log.info("Couverture indisponible %s/%s : %s", series_id, file_name, exc.code)
+            log.info("Couverture indisponible %s : %s", label, exc.code)
             return Response(status_code=404)
         os.makedirs(folder, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=folder, suffix=".part")
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
         os.replace(tmp, path)
-    return FileResponse(path, media_type="image/jpeg", headers=headers)
+    media = "image/png" if name.endswith(".png") else "image/webp" if name.endswith(".webp") else "image/jpeg"
+    return FileResponse(path, media_type=media, headers={"Cache-Control": "public, max-age=604800, immutable"})
+
+
+# Déclarée avant la route MangaDex générique, sinon « anilist » serait pris pour un id.
+@router.get("/covers/anilist/{file_name}")
+async def anilist_cover(request: Request, file_name: str):
+    if not ANILIST_COVER_RE.match(file_name):
+        return Response(status_code=404)
+    ctx = ctx_of(request)
+    return await _cached_cover(os.path.join(ctx.settings.data_dir, "covers", "anilist"), file_name,
+                               lambda: ctx.anilist.cover(file_name), f"anilist/{file_name}")
+
+
+@router.get("/covers/{series_id}/{file_name}")
+async def cover(request: Request, series_id: str, file_name: str):
+    # Validation stricte : empêche toute traversée de chemin ou requête arbitraire.
+    if not UUID_RE.match(series_id) or not COVER_RE.match(file_name):
+        return Response(status_code=404)
+    ctx = ctx_of(request)
+    return await _cached_cover(os.path.join(ctx.settings.data_dir, "covers", series_id), f"{file_name}.512.jpg",
+                               lambda: ctx.mangadex.cover(series_id, file_name), f"{series_id}/{file_name}")

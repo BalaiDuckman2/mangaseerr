@@ -9,7 +9,7 @@ import secrets
 from dataclasses import dataclass
 
 from ..context import Context
-from ..core import scoring
+from ..core import matching, scoring
 from ..core.scoring import Analysis
 from ..core.torznab import TorrentResult
 from ..errors import AppError
@@ -25,11 +25,15 @@ class StoredResult:
     analysis: Analysis
 
 
-def analyze_all(ctx: Context, results: list[TorrentResult]) -> list[tuple[TorrentResult, Analysis]]:
+def analyze_all(ctx: Context, results: list[TorrentResult], titles: list[str | None],
+                authors: list[str] | None = None) -> list[tuple[TorrentResult, Analysis]]:
+    """Score chaque résultat, en vérifiant qu'il concerne bien la série (titres/auteurs)."""
     s = ctx.settings
+    titles = [t for t in titles if t]
     analyzed = [
         (r, scoring.analyze(r.title, r.indexer_id, r.seeders,
-                            french_indexers=s.jackett_french_indexers, min_seeders=s.auto_min_seeders))
+                            french_indexers=s.jackett_french_indexers, min_seeders=s.auto_min_seeders,
+                            match=matching.match_level(r.title, titles, authors or [])))
         for r in results
     ]
     return scoring.rank(analyzed)
@@ -37,6 +41,17 @@ def analyze_all(ctx: Context, results: list[TorrentResult]) -> list[tuple[Torren
 
 def default_query(series: dict) -> str:
     return series.get("title_fr") or series.get("title") or ""
+
+
+def match_terms(series: dict) -> dict:
+    """Titres et auteurs servant à reconnaître la série dans les noms de release."""
+    titles = [series.get("title_fr"), series.get("title"), *series.get("alt_titles", [])]
+    seen, out = set(), []
+    for t in titles:
+        if t and t.lower() not in seen:
+            seen.add(t.lower())
+            out.append(t)
+    return {"titles": out, "authors": series.get("authors", [])}
 
 
 def public_item(stored: StoredResult) -> dict:
@@ -60,7 +75,8 @@ def public_item(stored: StoredResult) -> dict:
 async def search(ctx: Context, mangadex_id: str, query: str | None = None, all_languages: bool = False) -> dict:
     series = await catalog.get_series_raw(ctx, mangadex_id)
     q = (query or "").strip() or default_query(series)
-    ranked = analyze_all(ctx, await ctx.jackett.search(q))
+    terms = match_terms(series)
+    ranked = analyze_all(ctx, await ctx.jackett.search(q), terms["titles"], terms["authors"])
     best, best_reason = scoring.choose_best(ranked)
 
     search_id = secrets.token_urlsafe(8)
@@ -74,7 +90,8 @@ async def search(ctx: Context, mangadex_id: str, query: str | None = None, all_l
             best_token = item.token
     ctx.results.set(("best", search_id), best_token)
 
-    visible = [s for s in stored if all_languages or s.analysis.vf]
+    # Masqués par défaut : autres langues et résultats sans rapport avec la série.
+    visible = [s for s in stored if all_languages or (s.analysis.vf and s.analysis.match != matching.NONE)]
     return {
         "query": q,
         "total": len(stored),

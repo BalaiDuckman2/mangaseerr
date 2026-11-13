@@ -177,6 +177,7 @@ async def test_komga_disabled(make_client, mock, deluge):
 async def test_komga_bad_key(make_client, mock, deluge, komga):
     client = await make_client(komga_api_key="WRONG")
     fakes.mock_mangadex(mock)
+    fakes.mock_anilist(mock)
     status = (await client.get("/api/status")).json()
     assert status["services"]["komga"]["code"] == "KOMGA_BAD_KEY"
     # la découverte ne casse pas si Komga refuse

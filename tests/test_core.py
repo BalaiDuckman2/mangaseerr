@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.core import bencode, paths, scoring, titles, torznab
+from app.core import bencode, matching, paths, scoring, titles, torznab
 from app.core.ttl_cache import TTLCache
 from app.tasks import seconds_until
 
@@ -134,6 +134,53 @@ def test_choose_best_none_explains():
     assert best is None and "Ni format" in reason
     assert scoring.choose_best([])[1] == "Aucun résultat"
     assert scoring.choose_best([("x", analyze("Naruto ENG CBZ"))])[1] == "Aucun résultat en VF"
+
+
+# ---- correspondance titre ↔ série (bug « Akira » → Dragon Ball) ---------------------
+
+AKIRA = (["Akira"], ["Katsuhiro Otomo"])
+
+
+@pytest.mark.parametrize("release,expected", [
+    ("Akira.Edition.Originale.Katsuhiro.Otomo.FR.[CBZ]-NOTAG", "start"),
+    ("Akira Intégrale FR CBZ", "start"),
+    ("[Team-X] Akira T01-T06 VF", "start"),
+    ("Akira.Katsuhiro.Otomo.FR.CBZ", "start"),           # auteur juste après le titre
+    ("Akira", "start"),
+    ("Dragon.Ball.Perfect.Edition.Akira.Toriyama.[INTEGRALE].FR.[CBZ]-PRiNTER", "partial"),
+    ("La.Jeune.Fille.Suppliciee.Sur.Une.Etagere.Akira.Yoshimura.FRENCH.[EPUB]", "partial"),
+    ("Akira.Kurosawa.Biographie.FR.PDF", "partial"),      # « akira » suivi d'un autre mot
+    ("Berserk T01 FR", "none"),
+])
+def test_match_level_akira(release, expected):
+    assert matching.match_level(release, *AKIRA) == expected
+
+
+@pytest.mark.parametrize("release,titles,expected", [
+    ("Monster.Hunter.Stories.T01.FR", ["Monster"], "partial"),
+    ("Monster.Integrale.FR.CBZ", ["Monster"], "start"),
+    ("Dragon.Ball.Super.T01.FR", ["Dragon Ball"], "partial"),
+    ("Dragon.Ball.Perfect.Edition.FR", ["Dragon Ball"], "start"),
+    ("L.Attaque.Des.Titans.T01-T34.FR.CBZ", ["Shingeki no Kyojin", "L'Attaque des Titans"], "start"),
+    ("One_Piece_Tome_105_FR", ["One Piece"], "start"),
+])
+def test_match_level_other_series(release, titles, expected):
+    assert matching.match_level(release, titles) == expected
+
+
+def test_other_series_never_trusted_and_ranked_below():
+    good = analyze_match("Akira.Edition.Originale.FR.[CBZ]", seeders=5)
+    wrong = analyze_match("Dragon.Ball.Perfect.Edition.Akira.Toriyama.[INTEGRALE].FR.[CBZ]", seeders=152)
+    assert good.trusted and not wrong.trusted
+    assert wrong.reason == scoring.OTHER_SERIES and "Autre série ?" in wrong.badges
+    assert good.score > wrong.score
+    best, _ = scoring.choose_best(scoring.rank([("dbz", wrong), ("akira", good)]))
+    assert best[0] == "akira"
+
+
+def analyze_match(title, seeders):
+    return scoring.analyze(title, "yggtorrent", seeders, french_indexers=FR, min_seeders=2,
+                           match=matching.match_level(title, *AKIRA))
 
 
 # ---- chemins ---------------------------------------------------------------------

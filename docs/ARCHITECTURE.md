@@ -197,3 +197,5 @@ Au premier démarrage : si `root_folders` est vide → insertion de `DELUGE_DOWN
 6. **Plusieurs hôtes Deluge** : connexion au premier hôte en ligne de `web.get_hosts`.
 7. **Série déjà « disponible »** : pour la redemander, il faut d'abord la retirer de la liste (contrainte UNIQUE). Suffisant pour la V1 ?
 8. **Suppression d'un dossier racine** utilisé par une demande non terminée → refusée avec message.
+- 0.3.0 : découverte sur **AniList** (popularité réelle ; MangaDex reflète surtout son propre public). Correspondance AniList → MangaDex par `links.al` de la fiche MangaDex, mise en cache dans `anilist_map`.
+- 0.3.0 : `core/matching.py` vérifie que le nom de release commence par un titre de la série ; titres et auteurs sont enregistrés avec la demande (`match_terms`) pour la relance nocturne.

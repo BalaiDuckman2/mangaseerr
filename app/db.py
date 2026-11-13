@@ -74,6 +74,18 @@ MIGRATIONS: list[str] = [
       expires_at  TEXT NOT NULL
     );
     """,
+    # v3 : correspondance AniList -> MangaDex (découverte)
+    """
+    CREATE TABLE anilist_map (
+      anilist_id   INTEGER PRIMARY KEY,
+      mangadex_id  TEXT,              -- NULL = cherché, pas de fiche MangaDex
+      resolved_at  TEXT NOT NULL
+    );
+    """,
+    # v4 : titres/auteurs servant à reconnaître la série (relance nocturne)
+    """
+    ALTER TABLE requests ADD COLUMN match_terms TEXT;
+    """,
 ]
 
 

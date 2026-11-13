@@ -31,10 +31,11 @@ Une série sans résultat fiable peut être mise **en attente** : sa recherche e
 
 | Étape | Détail |
 |---|---|
-| Découverte | Grilles « Populaires » et « Récemment ajoutés » (cache 1 h), contenu adulte exclu, couvertures servies par le backend (cache disque `/data/covers`) |
+| Découverte | Rayons AniList (Tendances, Populaires, Mieux notés, Séries terminées, En cours) filtrables par genre, manga japonais uniquement, contenu adulte exclu (cache 1 h) ; un clic ouvre la fiche MangaDex correspondante ; recherche sur MangaDex (titres FR), couvertures servies par le backend (cache disque `/data/covers`) |
 | Langue | Un résultat est VF si son indexeur est listé dans `JACKETT_FRENCH_INDEXERS` **ou** si son titre contient VF / FR / French. « VOSTFR » n'est jamais considéré comme de la VF |
 | Score | Seeders (échelle logarithmique), bonus format (CBZ/CBR/PDF/EPUB) et pack, forte pénalité pour la vidéo |
-| Seuil de confiance | VF + pas de vidéo + (format **ou** pack) + seeders ≥ `AUTO_MIN_SEEDERS`. Utilisé par « Meilleur résultat » et par la relance nocturne |
+| Bonne série | Le nom de release doit **commencer** par un titre de la série (FR, principal, alternatif), suivi d'un repère (tome, intégrale, FR, CBZ…) ou de l'auteur : « Akira » n'envoie jamais « Dragon Ball … Akira Toriyama » |
+| Seuil de confiance | Bonne série + VF + pas de vidéo + (format **ou** pack) + seeders ≥ `AUTO_MIN_SEEDERS`. Utilisé par « Meilleur résultat » et par la relance nocturne |
 | Destination | `<dossier racine>/<Titre de la série>/` : Deluge télécharge directement à cet endroit, Mangaseerr ne déplace aucun fichier |
 | Komga | Quand Deluge termine, Mangaseerr scanne la bibliothèque associée au dossier racine, puis confirme que la série est bien visible dans Komga |
 
@@ -42,7 +43,7 @@ Retirer une demande de la liste **ne supprime ni le torrent ni les fichiers** da
 
 ## Installation (stack Portainer)
 
-> Le plus simple : l'image publiée `balaiduckman2/mangaseerr:0.2.0` et la stack [`deploy/portainer-stack.yml`](deploy/portainer-stack.yml). La procédure pas à pas est dans [`deploy/DEPLOIEMENT.md`](deploy/DEPLOIEMENT.md). La suite de cette section décrit la construction depuis les sources.
+> Le plus simple : l'image publiée `balaiduckman2/mangaseerr:0.3.0` et la stack [`deploy/portainer-stack.yml`](deploy/portainer-stack.yml). La procédure pas à pas est dans [`deploy/DEPLOIEMENT.md`](deploy/DEPLOIEMENT.md). La suite de cette section décrit la construction depuis les sources.
 
 ### 1. Préparer les services existants
 

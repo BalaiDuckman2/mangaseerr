@@ -24,6 +24,7 @@ async def add(ctx: Context, mangadex_id: str, root_id: int | None, query: str | 
         request_id = await ctx.db.insert_request(
             mangadex_id=mangadex_id, title=ref.title, title_main=ref.title_main, title_fr=ref.title_fr,
             folder_name=ref.folder_name, cover_file=ref.cover_file, root_folder_id=root["id"],
+            match_terms=ref.match_terms,
             destination=paths.destination(root["path"], ref.folder_name), status=WAITING,
             search_query=(query or "").strip() or torrents.default_query(series),
         )
@@ -42,7 +43,8 @@ async def run_one(ctx: Context, row: dict) -> bool:
     """Relance la recherche d'une série en attente. True si elle a été envoyée."""
     query = row["search_query"] or row["title"]
     try:
-        ranked = torrents.analyze_all(ctx, await ctx.jackett.search(query))
+        terms = SeriesRef.from_row(row).terms()
+        ranked = torrents.analyze_all(ctx, await ctx.jackett.search(query), terms["titles"], terms["authors"])
         best, reason = scoring.choose_best(ranked)
         if best is None:
             summary = f"{len(ranked)} résultat{'s' if len(ranked) > 1 else ''}, aucun fiable ({reason})"

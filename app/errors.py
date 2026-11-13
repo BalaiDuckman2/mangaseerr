@@ -22,6 +22,8 @@ MESSAGES: dict[str, tuple[int, str]] = {
     "MANGADEX_UNAVAILABLE": (502, "MangaDex est indisponible pour le moment. Réessayez dans quelques minutes."),
     "MANGADEX_RATE_LIMITED": (503, "Limite de requêtes MangaDex atteinte. Patientez quelques secondes puis réessayez."),
     "SERIES_NOT_FOUND": (404, "Série introuvable sur MangaDex."),
+    "ANILIST_UNAVAILABLE": (502, "AniList est indisponible : la découverte est vide pour le moment. La recherche reste disponible."),
+    "NOT_ON_MANGADEX": (404, "Cette série n'a pas de fiche MangaDex correspondante : utilisez la recherche par titre."),
     # Demandes
     "TOKEN_EXPIRED": (410, "Les résultats de recherche ont expiré. Relancez la recherche de torrents."),
     "ALREADY_REQUESTED": (409, "Cette série est déjà demandée (ou ce torrent a déjà été envoyé)."),

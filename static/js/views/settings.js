@@ -2,7 +2,7 @@ import { api } from "../api.js";
 import { busy, clear, confirmButton, h, toast } from "../ui.js";
 import { errorBlock } from "./browse.js";
 
-const SERVICE_NAMES = { jackett: "Jackett", deluge: "Deluge", mangadex: "MangaDex", komga: "Komga" };
+const SERVICE_NAMES = { jackett: "Jackett", deluge: "Deluge", mangadex: "MangaDex", anilist: "AniList", komga: "Komga" };
 
 export function renderSettings() {
   const rootsBox = h("section", { class: "box roots" });

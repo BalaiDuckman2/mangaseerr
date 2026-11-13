@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__, auth
 from .api import router
 from .api_auth import router as auth_router
+from .clients.anilist import AniListClient
 from .clients.deluge import DelugeClient
 from .clients.jackett import JackettClient
 from .clients.komga import KomgaClient
@@ -59,6 +60,7 @@ async def build_context(settings: Settings, http=None) -> Context:
         jackett=JackettClient(http, settings.jackett_url, settings.jackett_api_key, settings.jackett_categories),
         deluge=DelugeClient(http, settings.deluge_url, settings.deluge_password),
         komga=komga,
+        anilist=AniListClient(http, settings.anilist_url),
     )
 
 

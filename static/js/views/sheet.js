@@ -124,7 +124,7 @@ function buildSendBar(bar, results, state, onChange) {
     h("div", { class: "row" },
       h("label", { class: "sr", for: "root-select" }, "Dossier racine"),
       select,
-      h("label", { class: "check" }, all, "Afficher aussi les autres langues")),
+      h("label", { class: "check" }, all, "Afficher aussi les résultats écartés")),
     h("div", { class: "row" }, best, wait),
     reason);
   state.ui = { input, best, reason, wait, select };
@@ -163,12 +163,12 @@ async function search(results, bar, state, onChange) {
   const head = h("div", { class: "results-head" },
     h("h2", { class: "disp" }, "Torrents"),
     h("span", { class: "meta" }, `${data.results.length} affiché${data.results.length > 1 ? "s" : ""}` +
-      (data.hidden ? ` · ${data.hidden} dans d'autres langues masqué${data.hidden > 1 ? "s" : ""}` : "")));
+      (data.hidden ? ` · ${data.hidden} écarté${data.hidden > 1 ? "s" : ""} (autre langue ou autre série)` : "")));
   if (!data.results.length) {
     clear(results, head, emptyBlock(
       data.total ? "Aucun résultat VF" : "Aucun résultat",
       data.total
-        ? "Des résultats existent dans d'autres langues. Essayez une autre requête, affichez les autres langues, ou mettez la série en attente."
+        ? "Des résultats ont été écartés (autre langue ou autre série). Essayez une autre requête, affichez les résultats écartés, ou mettez la série en attente."
         : "Essayez une autre requête (titre original, « intégrale »…) ou mettez la série en attente."));
     return;
   }
@@ -189,7 +189,7 @@ function resultRow(r, isBest, state, onChange) {
       h("div", { class: "rt" }, r.title),
       h("div", { class: "rmeta" }, `${r.indexer} · ${ago(r.date)}`),
       h("div", { class: "badges" }, r.badges.map((b) =>
-        h("span", { class: `badge${b === "VF" ? " vf" : ""}${b === "Vidéo" ? " video" : ""}` }, b))),
+        h("span", { class: `badge${b === "VF" ? " vf" : ""}${b === "Vidéo" || b === "Autre série ?" ? " video" : ""}` }, b))),
       !r.trusted && r.reason ? h("div", { class: "why" }, `Non fiable : ${r.reason}`) : null),
     h("div", { class: "num c-size" }, bytes(r.size)),
     h("div", { class: "num c-seed", title: "Seeders / leechers" }, `${r.seeders} / ${r.leechers}`),

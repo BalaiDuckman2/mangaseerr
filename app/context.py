@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from .clients.anilist import AniListClient
 from .clients.deluge import DelugeClient
 from .clients.jackett import JackettClient
 from .clients.komga import KomgaClient
@@ -25,7 +26,9 @@ class Context:
     jackett: JackettClient
     deluge: DelugeClient
     komga: KomgaClient | None
+    anilist: AniListClient
     # caches
+    anilist_cache: TTLCache = field(default_factory=lambda: TTLCache(3600))
     discover_cache: TTLCache = field(default_factory=lambda: TTLCache(3600))
     series_cache: TTLCache = field(default_factory=lambda: TTLCache(3600))
     search_cache: TTLCache = field(default_factory=lambda: TTLCache(600))

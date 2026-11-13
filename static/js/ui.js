@@ -79,10 +79,11 @@ export function poster(item, { current = false } = {}) {
   const c = cover(item.cover_url, item.display_title);
   const st = STATE[item.state];
   if (st) c.append(h("div", { class: `obi ${st.color}` }, st.label));
-  const facts = [item.year, item.status_label].filter(Boolean).join(" · ");
+  const volumes = item.volumes ? `${item.volumes} tome${item.volumes > 1 ? "s" : ""}` : null;
+  const facts = [item.year, volumes || item.status_label].filter(Boolean).join(" · ");
   return h(
     "a",
-    { class: "poster", href: `#/series/${item.id}`, "aria-current": current ? "true" : null,
+    { class: "poster", href: item.href || `#/series/${item.id}`, "aria-current": current ? "true" : null,
       "aria-label": `${item.display_title}${st ? ` — ${st.label}` : ""}` },
     c,
     h("div", { class: "t" }, item.display_title),

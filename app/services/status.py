@@ -42,6 +42,11 @@ async def _mangadex(ctx: Context) -> str:
     return "Joignable"
 
 
+async def _anilist(ctx: Context) -> str:
+    await ctx.anilist.ping()
+    return "Joignable"
+
+
 async def _komga(ctx: Context) -> str:
     libs = await ctx.komga.libraries(timeout=SHORT)
     if not libs:
@@ -50,8 +55,9 @@ async def _komga(ctx: Context) -> str:
 
 
 async def check_all(ctx: Context) -> dict:
-    names = ["jackett", "deluge", "mangadex"]
-    coros = [_run("Jackett", _jackett(ctx)), _run("Deluge", _deluge(ctx)), _run("MangaDex", _mangadex(ctx))]
+    names = ["jackett", "deluge", "mangadex", "anilist"]
+    coros = [_run("Jackett", _jackett(ctx)), _run("Deluge", _deluge(ctx)), _run("MangaDex", _mangadex(ctx)),
+             _run("AniList", _anilist(ctx))]
     if ctx.komga_enabled:
         names.append("komga")
         coros.append(_run("Komga", _komga(ctx)))

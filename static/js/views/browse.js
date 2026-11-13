@@ -3,29 +3,34 @@ import { clear, h, poster, skeletonGrid } from "../ui.js";
 
 // Le panneau de navigation (découverte / recherche) est conservé quand on ouvre une
 // fiche : la grille ne se recharge pas et reste à gauche, la fiche s'ouvre à droite.
-let cached = { key: null, node: null };
+let cached = { key: null, node: null, href: "#/" };
+let metaPromise = null;
 
-export function browseKey(route) {
-  return route.name === "search" ? `search:${route.q}` : "discover";
+function routeHref(route) {
+  const g = route.genre ? `?genre=${encodeURIComponent(route.genre)}` : "";
+  if (route.name === "search") return `#/search?q=${encodeURIComponent(route.q)}`;
+  if (route.name === "section") return `#/discover/${route.key}${g}`;
+  return `#/${g}`;
 }
 
 export function renderBrowse(route) {
-  const key = browseKey(route);
-  if (cached.key !== key || !cached.node) {
-    cached = { key, node: h("div", {}) };
+  const href = routeHref(route);
+  if (cached.href !== href || !cached.node) {
+    cached = { key: href, node: h("div", {}), href };
     if (route.name === "search") loadSearch(cached.node, route.q);
-    else loadDiscover(cached.node);
+    else if (route.name === "section") loadSection(cached.node, route.key, route.genre);
+    else loadDiscover(cached.node, route.genre);
   }
   markCurrent(cached.node, route.id);
   return cached.node;
 }
 
 export function lastBrowseHref() {
-  return cached.key?.startsWith("search:") ? `#/search?q=${encodeURIComponent(cached.key.slice(7))}` : "#/";
+  return cached.href || "#/";
 }
 
 export function invalidateBrowse() {
-  cached = { key: null, node: null };
+  cached = { key: null, node: null, href: cached.href };
 }
 
 function markCurrent(node, id) {
@@ -34,37 +39,85 @@ function markCurrent(node, id) {
   });
 }
 
-function loadDiscover(node) {
-  clear(node,
-    section("Populaires", "popular"),
-    section("Récemment ajoutés", "recent"));
+function meta() {
+  metaPromise = metaPromise || api("/discover").catch((e) => { metaPromise = null; throw e; });
+  return metaPromise;
 }
 
-function section(title, kind) {
-  const grid = skeletonGrid(12);
-  const box = h("section", { class: "section" },
-    h("div", { class: "section-head" }, h("h2", { class: "disp" }, title)),
-    grid);
-  let offset = 0;
-  const more = h("button", { class: "btn ghost more", type: "button", hidden: true }, "Afficher plus");
+// Lien d'une affiche AniList : vers la fiche si la correspondance MangaDex est connue,
+// sinon vers la résolution (#/al/…), qui garde le titre pour se replier sur la recherche.
+function alHref(it) {
+  return it.id ? it.href : `${it.href}?t=${encodeURIComponent(it.display_title)}`;
+}
 
+function genreBar(active, base) {
+  const link = (value, label) => h("a", {
+    class: "genre", href: value ? `${base}?genre=${encodeURIComponent(value)}` : base,
+    "aria-current": (active || "") === (value || "") ? "true" : null,
+  }, label);
+  const bar = h("nav", { class: "genres", "aria-label": "Filtrer par genre" }, link(null, "Tous les genres"));
+  meta().then((m) => m.genres.forEach((g) => bar.append(link(g.value, g.label)))).catch(() => {});
+  return bar;
+}
+
+async function loadDiscover(node, genre) {
+  clear(node, genreBar(genre, "#/"), h("div", { class: "skel", style: "height:280px;margin-top:20px" }));
+  let m;
+  try {
+    m = await meta();
+  } catch (e) {
+    clear(node, errorBlock(e.message, () => { invalidateBrowse(); loadDiscover(node, genre); }));
+    return;
+  }
+  clear(node, genreBar(genre, "#/"), m.sections.map((s) => rail(s, genre)));
+}
+
+function rail(spec, genre) {
+  const g = genre ? `?genre=${encodeURIComponent(genre)}` : "";
+  const track = h("div", { class: "rail", "aria-busy": "true" },
+    Array.from({ length: 8 }, () => h("div", {}, h("div", { class: "cover skel" }))));
+  const box = h("section", { class: "section" },
+    h("div", { class: "section-head" },
+      h("h2", { class: "disp" }, spec.label),
+      spec.note ? h("span", { class: "meta" }, spec.note) : null,
+      h("a", { class: "see-all", href: `#/discover/${spec.key}${g}` }, "Tout voir")),
+    track);
+  api(`/discover/${spec.key}${g}`).then((page) => {
+    track.removeAttribute("aria-busy");
+    if (!page.items.length) {
+      track.replaceWith(emptyBlock("Rien dans ce rayon", "Aucune série pour ce genre."));
+      return;
+    }
+    clear(track, page.items.map((it) => poster({ ...it, href: alHref(it) })));
+  }).catch((e) => track.replaceWith(errorBlock(e.message, () => box.replaceWith(rail(spec, genre)))));
+  return box;
+}
+
+async function loadSection(node, key, genre) {
+  const title = h("h1", { class: "disp page-title" }, "…");
+  const grid = skeletonGrid(18);
+  const more = h("button", { class: "btn ghost more", type: "button", hidden: true }, "Afficher plus");
+  clear(node,
+    h("a", { class: "back", href: genre ? `#/?genre=${encodeURIComponent(genre)}` : "#/" }, "← Découvrir"),
+    title, genreBar(genre, `#/discover/${key}`), h("section", { class: "section" }, grid, more));
+  let page = 1;
   async function load() {
     try {
-      const page = await api(`/discover/${kind}?offset=${offset}`);
-      if (offset === 0) clear(grid);
+      const g = genre ? `&genre=${encodeURIComponent(genre)}` : "";
+      const data = await api(`/discover/${key}?page=${page}${g}`);
+      title.textContent = data.label;
+      if (page === 1) clear(grid);
       grid.removeAttribute("aria-busy");
-      page.items.forEach((it) => grid.append(poster(it)));
-      offset += page.items.length;
-      more.hidden = offset >= page.total || page.items.length === 0;
-      if (!page.items.length && offset === 0) grid.replaceWith(emptyBlock("Rien à afficher", "MangaDex n'a renvoyé aucune série."));
+      data.items.forEach((it) => grid.append(poster({ ...it, href: alHref(it) })));
+      if (page === 1 && !data.items.length) grid.replaceWith(emptyBlock("Rien dans ce rayon", "Aucune série pour ce genre."));
+      more.hidden = !data.has_next;
+      page += 1;
     } catch (e) {
-      grid.replaceWith(errorBlock(e.message, () => { box.replaceWith(section(title, kind)); }));
+      grid.replaceWith(errorBlock(e.message, () => { invalidateBrowse(); loadSection(node, key, genre); }));
     }
   }
   more.addEventListener("click", async () => { more.disabled = true; await load(); more.disabled = false; });
-  box.append(more);
   load();
-  return box;
 }
 
 async function loadSearch(node, q) {

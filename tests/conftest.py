@@ -29,6 +29,7 @@ def make_settings(tmp_path, **overrides) -> Settings:
         komga_max_checks=3,
         mangadex_url=fakes.MD,
         mangadex_uploads_url=fakes.UPLOADS,
+        anilist_url=fakes.ANILIST,
     )
     base.update(overrides)
     return Settings(**base)

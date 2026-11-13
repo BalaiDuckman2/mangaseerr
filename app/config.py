@@ -37,6 +37,7 @@ class Settings:
     komga_max_checks: int = 10
     mangadex_url: str = "https://api.mangadex.org"
     mangadex_uploads_url: str = "https://uploads.mangadex.org"
+    anilist_url: str = "https://graphql.anilist.co"
     extra: dict = field(default_factory=dict, compare=False)
 
     @property

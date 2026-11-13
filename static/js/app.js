@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { clear, h } from "./ui.js";
+import { clear, h, toast } from "./ui.js";
 import { renderAuth } from "./views/auth.js";
 import { renderBrowse } from "./views/browse.js";
 import { renderRequests } from "./views/requests.js";
@@ -20,11 +20,15 @@ function parse() {
   if (parts[0] === "search") return { name: "search", q: params.get("q") || "" };
   if (parts[0] === "requests") return { name: "requests" };
   if (parts[0] === "settings") return { name: "settings" };
-  return { name: "discover" };
+  if (parts[0] === "al" && /^\d+$/.test(parts[1] || "")) return { name: "al", id: Number(parts[1]), title: params.get("t") || "" };
+  const genre = params.get("genre") || null;
+  if (parts[0] === "discover" && parts[1]) return { name: "section", key: parts[1], genre };
+  return { name: "discover", genre };
 }
 
 function setNav(name) {
-  const active = { discover: "discover", search: "discover", series: "discover", requests: "requests", settings: "settings" }[name];
+  const active = { discover: "discover", section: "discover", al: "discover", search: "discover", series: "discover",
+    requests: "requests", settings: "settings" }[name];
   document.querySelectorAll("[data-nav]").forEach((a) => {
     if (a.dataset.nav === active) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
@@ -47,6 +51,10 @@ function route() {
     return;
   }
 
+  if (r.name === "al") {
+    resolveAniList(r);
+    return;
+  }
   if (r.name !== "series") lastBrowseRoute = r;
   if (r.name === "search") searchInput.value = r.q;
   const browseRoute = r.name === "series" ? { ...lastBrowseRoute, id: r.id } : r;
@@ -59,6 +67,22 @@ function route() {
     document.title = r.name === "search" ? `« ${r.q} » · Mangaseerr` : "Mangaseerr";
   }
   clear(app, layout);
+}
+
+// Une affiche AniList sans fiche MangaDex connue : on la résout, puis on ouvre la fiche
+// (ou, à défaut, la recherche par titre). replace() évite une entrée d'historique inutile.
+async function resolveAniList(r) {
+  const pane = h("main", { class: "pane" }, renderBrowse(lastBrowseRoute));
+  const sheet = h("aside", { class: "sheet", "aria-busy": "true" }, h("div", { class: "skel", style: "height:180px" }),
+    h("p", { class: "meta", style: "margin-top:12px" }, "Recherche de la fiche MangaDex…"));
+  clear(app, h("div", { class: "layout with-sheet" }, pane, sheet));
+  try {
+    const { mangadex_id } = await api(`/anilist/${r.id}/resolve`);
+    if (parse().name === "al") location.replace(`#/series/${mangadex_id}`);
+  } catch (e) {
+    toast(e.message, e.code === "NOT_ON_MANGADEX" ? "info" : "error");
+    if (parse().name === "al") location.replace(r.title ? `#/search?q=${encodeURIComponent(r.title)}` : "#/");
+  }
 }
 
 document.getElementById("search-form").addEventListener("submit", (e) => {
@@ -84,7 +108,7 @@ async function refreshCount() {
 }
 
 const banner = document.getElementById("status-banner");
-const NAMES = { jackett: "Jackett", deluge: "Deluge", mangadex: "MangaDex", komga: "Komga" };
+const NAMES = { jackett: "Jackett", deluge: "Deluge", mangadex: "MangaDex", anilist: "AniList", komga: "Komga" };
 async function refreshStatus() {
   try {
     const st = await api("/status");

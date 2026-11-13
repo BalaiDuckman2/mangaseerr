@@ -1,4 +1,6 @@
 """Flux de bout en bout via l'API (MangaDex, Jackett, Deluge, Komga simulés)."""
+import json
+
 import httpx
 
 from app.services import komga_sync
@@ -166,7 +168,7 @@ async def test_duplicates_refused(client, mock, deluge):
     # même infohash depuis une autre série : refus aussi
     other = fakes.manga(id_=fakes.OTHER_ID, title="Other", fr=None)
     fakes.mock_mangadex(mock, fakes.manga(), other)
-    r = await client.get(f"/api/series/{fakes.OTHER_ID}/torrents")
+    r = await client.get(f"/api/series/{fakes.OTHER_ID}/torrents", params={"all_languages": "true"})
     tok = [x for x in r.json()["results"] if x["title"] == "One Piece T01-T20 FR CBZ"][0]["token"]
     r = await client.post("/api/requests", json={"token": tok})
     assert r.status_code == 409 and r.json()["error"]["code"] == "ALREADY_REQUESTED"
@@ -209,16 +211,76 @@ async def test_missing_in_deluge(client, mock, deluge, komga):
 
 async def test_discover_marks_states(client, mock, komga):
     fakes.mock_mangadex(mock)
-    komga.add_series("One Piece (FR)", id_="ks1")
+    route = fakes.mock_anilist(mock, fakes.al_media(), fakes.al_media(id_=29, romaji="Berserk", english=None,
+                                                                    cover="bx29-abc.jpg"))
+    komga.add_series("Berserk", id_="ks1")
     r = await client.get("/api/discover/popular")
-    assert r.status_code == 200
-    item = r.json()["items"][0]
-    assert item["state"] == "in_komga" and item["komga_url"] == f"{fakes.KOMGA_PUBLIC}/series/ks1"
-    params = dict(mock.calls[0].request.url.params.multi_items())
-    url = str(mock.calls[0].request.url)
-    assert "pornographic" not in url and "erotica" not in url
-    assert mock.calls[0].request.url.params.get_list("contentRating[]") == ["safe", "suggestive"]
-    assert params["order[followedCount]"] == "desc"
+    assert r.status_code == 200, r.text
+    one_piece, berserk = r.json()["items"]
+    assert berserk["state"] == "in_komga" and berserk["komga_url"] == f"{fakes.KOMGA_PUBLIC}/series/ks1"
+    assert berserk["href"] == "#/al/29" and berserk["cover_url"] == "/api/covers/anilist/bx29-abc.jpg"
+    assert one_piece["display_title"] == "One Piece" and one_piece["state"] is None
+    # requête AniList : manga japonais, jamais adulte, tri par popularité
+    body = json.loads(route.calls[0].request.content)
+    assert "isAdult: false" in body["query"] and 'countryOfOrigin: "JP"' in body["query"]
+    assert body["variables"]["sort"] == ["POPULARITY_DESC"]
+    meta = (await client.get("/api/discover")).json()
+    assert [s["key"] for s in meta["sections"]] == ["trending", "popular", "top", "finished", "releasing"]
+    assert {"value": "Action", "label": "Action"} in meta["genres"]
+    assert (await client.get("/api/discover/nope")).status_code == 400
+    assert (await client.get("/api/discover/popular", params={"genre": "Hentai"})).status_code == 400
+
+
+async def test_mangadex_search_excludes_adult(client, mock, komga):
+    fakes.mock_mangadex(mock)
+    await client.get("/api/search", params={"q": "one"})
+    req = [c.request for c in mock.calls if c.request.url.path == "/manga"][0]
+    assert req.url.params.get_list("contentRating[]") == ["safe", "suggestive"]
+
+
+async def test_anilist_resolves_to_mangadex_and_caches(client, mock, deluge, komga):
+    fakes.mock_mangadex(mock)
+    fakes.mock_anilist(mock)
+    r = await client.get("/api/anilist/30013/resolve")
+    assert r.status_code == 200 and r.json() == {"mangadex_id": fakes.SERIES_ID}
+    calls = len(mock.calls)
+    assert (await client.get("/api/anilist/30013/resolve")).json()["mangadex_id"] == fakes.SERIES_ID
+    assert len(mock.calls) == calls  # réponse servie depuis SQLite
+    # une fois résolue, l'affiche pointe directement vers la fiche
+    item = (await client.get("/api/discover/popular")).json()["items"][0]
+    assert item["href"] == f"#/series/{fakes.SERIES_ID}"
+
+
+async def test_anilist_without_mangadex_match(client, mock):
+    fakes.mock_mangadex(mock, fakes.manga(id_=fakes.OTHER_ID, title="Something else", fr=None))
+    fakes.mock_anilist(mock, fakes.al_media(id_=999, romaji="Rare Manga", english=None))
+    r = await client.get("/api/anilist/999/resolve")
+    assert r.status_code == 404 and r.json()["error"]["code"] == "NOT_ON_MANGADEX"
+
+
+async def test_akira_does_not_send_dragon_ball(client, mock, deluge):
+    akira = fakes.manga(title="Akira", fr=None, cover="akira.jpg")
+    akira["relationships"][1]["attributes"]["name"] = "Katsuhiro Otomo"
+    fakes.mock_mangadex(mock, akira)
+    torrent, ih = fakes.make_torrent("Akira Edition Originale")
+    fakes.mock_jackett(
+        mock,
+        fakes.item("Dragon.Ball.Perfect.Edition.Akira.Toriyama.[INTEGRALE].FR.[CBZ]-PRiNTER", seeders=152,
+                   link=fakes.jackett_link(1)),
+        fakes.item("La.Jeune.Fille.Suppliciee.Akira.Yoshimura.FRENCH.[EPUB]", seeders=383, link=fakes.jackett_link(2)),
+        fakes.item("Akira.Edition.Originale.Katsuhiro.Otomo.FR.[CBZ]-NOTAG", seeders=131, link=fakes.jackett_link(3)),
+        fakes.item("Berserk.T01.FR.CBZ", seeders=500, link=fakes.jackett_link(4)),
+    )
+    mock.get(fakes.jackett_link(3)).mock(return_value=httpx.Response(200, content=torrent))
+    data = (await client.get(f"/api/series/{fakes.SERIES_ID}/torrents")).json()
+    assert data["best"]["title"].startswith("Akira.Edition.Originale")
+    titles = [r["title"] for r in data["results"]]
+    assert titles[0].startswith("Akira.Edition") and not any(t.startswith("Berserk") for t in titles)
+    dbz = next(r for r in data["results"] if r["title"].startswith("Dragon"))
+    assert not dbz["trusted"] and "Autre série ?" in dbz["badges"]
+    assert data["hidden"] == 1  # Berserk : aucun rapport, masqué par défaut
+    r = await client.post("/api/requests", json={"token": data["best"]["token"], "mode": "best"})
+    assert r.status_code == 201 and ih in deluge.torrents
 
 
 async def test_cover_proxy_cached(client, mock, tmp_path):
