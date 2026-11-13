@@ -8,7 +8,9 @@ Mangaseerr est une application auto-hébergée dans l'esprit d'Overseerr/Radarr,
 4. Suivre la demande jusqu'à la fin du téléchargement.
 5. Mangaseerr lance alors un scan Komga et affiche un lien direct vers la série dans Komga.
 
-Une série sans résultat fiable peut être mise **en attente** : sa recherche est relancée automatiquement chaque nuit.
+Une série sans résultat fiable peut être mise **en attente** : sa recherche est relancée automatiquement chaque nuit, avec une requête modifiable depuis la fiche ou la page Demandes.
+
+Si un torrent disparaît de Deluge ou passe en erreur, « Remplacer le torrent » (fiche) ou « Chercher un autre torrent » (Demandes) permet d'en envoyer un autre pour la même demande. L'ancien torrent n'est pas supprimé de Deluge.
 
 ## Compte et sécurité
 

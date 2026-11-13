@@ -105,7 +105,10 @@ async def search(ctx: Context, query: str, offset: int = 0) -> dict:
         page = await ctx.mangadex.search(query.strip(), limit=PAGE_SIZE, offset=offset)
         page = {**page, "items": await drop_adult(ctx, page["items"])}
         ctx.search_cache.set(key, page)
-    return {**page, "items": await annotate(ctx, page["items"])}
+    # Page suivante : décalage MangaDex (le filtre adulte peut raccourcir une page, pas la décaler).
+    nxt = offset + PAGE_SIZE
+    return {**page, "items": await annotate(ctx, page["items"]),
+            "next_offset": nxt if nxt < page.get("total", 0) and nxt <= 9000 else None}
 
 
 async def get_series_raw(ctx: Context, series_id: str) -> dict:
@@ -122,7 +125,8 @@ async def get_series(ctx: Context, series_id: str) -> dict:
     series = (await annotate(ctx, [await get_series_raw(ctx, series_id)]))[0]
     req = await ctx.db.get_request_by_series(series_id)
     series["request"] = (
-        {"id": req["id"], "status": req["status"], "destination": req["destination"]} if req else None
+        {"id": req["id"], "status": req["status"], "destination": req["destination"],
+         "root_folder_id": req["root_folder_id"]} if req else None
     )
     series["komga_enabled"] = ctx.komga_enabled
     return series

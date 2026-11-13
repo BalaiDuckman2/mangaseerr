@@ -258,3 +258,26 @@ def test_config_ok_and_public_view_hides_secrets():
     assert not s.komga_enabled
     view = s.public_view()
     assert "k" != view["JACKETT_API_KEY"] and "p" != view["DELUGE_PASSWORD"]
+
+
+# ---- requête d'une série en attente -------------------------------------------------
+
+async def test_watchlist_query_can_be_edited(client, mock, deluge):
+    fakes.mock_mangadex(mock)
+    req_id = await put_waiting(client)
+    r = await client.patch(f"/api/watchlist/{req_id}", json={"query": "  One Piece Intégrale  "})
+    assert r.status_code == 200, r.text
+    assert r.json()["search_query"] == "One Piece Intégrale"
+    route = fakes.mock_jackett(mock)
+    await client.post(f"/api/watchlist/{req_id}/retry")
+    asked = {c.request.url.params["q"] for c in route.calls if c.request.url.params.get("t") == "search"}
+    assert "One Piece Intégrale" in asked
+    r = await client.patch(f"/api/watchlist/{req_id}", json={"query": "   "})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "QUERY_EMPTY"
+    assert (await client.patch("/api/watchlist/999", json={"query": "x"})).status_code == 404
+
+
+async def test_watchlist_query_refused_once_sent(client, mock, deluge):
+    resp, _ = await send_one(client, mock)
+    r = await client.patch(f"/api/watchlist/{resp.json()['id']}", json={"query": "autre"})
+    assert r.status_code == 404 and r.json()["error"]["code"] == "REQUEST_NOT_FOUND"

@@ -31,6 +31,18 @@ async def add(ctx: Context, mangadex_id: str, root_id: int | None, query: str | 
     return await ctx.db.get_request(request_id)
 
 
+async def set_query(ctx: Context, request_id: int, query: str) -> dict:
+    """Modifie la requête utilisée par la relance d'une série en attente."""
+    query = (query or "").strip()
+    if not query:
+        raise AppError("QUERY_EMPTY")
+    row = await ctx.db.get_request(request_id)
+    if row is None or row["status"] != WAITING:
+        raise AppError("REQUEST_NOT_FOUND")
+    await ctx.db.update_request(request_id, search_query=query)
+    return await ctx.db.get_request(request_id)
+
+
 async def retry(ctx: Context, request_id: int) -> dict:
     row = await ctx.db.get_request(request_id)
     if row is None or row["status"] != WAITING:

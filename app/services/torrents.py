@@ -80,9 +80,15 @@ async def multi_search(ctx: Context, queries: list[str]) -> list[TorrentResult]:
     return list(merged.values())
 
 
+def discarded(a: Analysis) -> bool:
+    """Masqué par défaut dans la fiche : autre langue, ou sans rapport avec la série."""
+    return not (a.vf and a.match != matching.NONE)
+
+
 def public_item(stored: StoredResult) -> dict:
     r, a = stored.result, stored.analysis
     return {
+        "discarded": discarded(a),
         "token": stored.token,
         "title": r.title,
         "size": r.size,
@@ -98,7 +104,7 @@ def public_item(stored: StoredResult) -> dict:
     }
 
 
-async def search(ctx: Context, mangadex_id: str, query: str | None = None, all_languages: bool = False) -> dict:
+async def search(ctx: Context, mangadex_id: str, query: str | None = None) -> dict:
     series = await catalog.get_series_raw(ctx, mangadex_id)
     terms = match_terms(series)
     custom = (query or "").strip()
@@ -118,14 +124,15 @@ async def search(ctx: Context, mangadex_id: str, query: str | None = None, all_l
             best_token = item.token
     ctx.results.set(("best", search_id), best_token)
 
-    # Masqués par défaut : autres langues et résultats sans rapport avec la série.
-    visible = [s for s in stored if all_languages or (s.analysis.vf and s.analysis.match != matching.NONE)]
+    # Tous les résultats partent vers l'interface : les écartés (autres langues, sans rapport
+    # avec la série) portent `discarded` et y sont masqués par défaut, sans nouvelle recherche.
+    hidden = sum(discarded(s.analysis) for s in stored)
     return {
         "query": q,
         "queries": queries,
         "total": len(stored),
-        "hidden": len(stored) - len(visible),
-        "results": [public_item(s) for s in visible],
+        "hidden": hidden,
+        "results": [public_item(s) for s in stored],
         "best": public_item(next(s for s in stored if s.token == best_token)) if best_token else None,
         "best_reason": best_reason,
     }

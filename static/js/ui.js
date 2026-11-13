@@ -46,11 +46,130 @@ export function icon(name) {
   return span.firstChild;
 }
 
+// Toasts : les erreurs restent jusqu'à ce qu'on les ferme ; les autres disparaissent
+// après `ms`, délai mis en pause tant que la souris ou le focus est dessus.
 export function toast(message, kind = "info", ms = 6000) {
   const box = document.getElementById("toasts");
-  const t = h("div", { class: `toast ${kind}`, role: kind === "error" ? "alert" : "status" }, message);
+  const close = h("button", { class: "toast-close", type: "button", "aria-label": "Fermer la notification" }, icon("close"));
+  const t = h("div", { class: `toast ${kind}`, role: kind === "error" ? "alert" : "status" },
+    h("span", { class: "toast-text" }, message), close);
+  let timer = null;
+  let left = ms;
+  let started = 0;
+  const dismiss = () => { clearTimeout(timer); timer = null; t.remove(); };
+  const run = () => {
+    if (kind === "error" || timer !== null || !t.isConnected) return;
+    started = Date.now();
+    timer = setTimeout(dismiss, left);
+  };
+  const pause = () => {
+    if (timer === null) return;
+    clearTimeout(timer);
+    timer = null;
+    left = Math.max(1500, left - (Date.now() - started));
+  };
+  t.addEventListener("click", dismiss);
+  t.addEventListener("mouseenter", pause);
+  t.addEventListener("mouseleave", () => { if (!t.contains(document.activeElement)) run(); });
+  t.addEventListener("focusin", pause);
+  t.addEventListener("focusout", (e) => { if (!t.contains(e.relatedTarget) && !t.matches(":hover")) run(); });
   box.append(t);
-  setTimeout(() => t.remove(), ms);
+  run();
+}
+
+// État d'une demande → clé de bandeau (table STATE), pour la fiche et les affiches.
+export function requestStateKey(item) {
+  if (!item) return null;
+  if (["error", "missing"].includes(item.live_state)) return item.live_state;
+  return { waiting: "waiting", sent: "requested", downloading: "downloading", completed: "downloaded",
+    scanning: "downloaded", available: "in_komga" }[item.status] || null;
+}
+
+// Pose (ou retire) le bandeau d'état d'une couverture ; ne rejoue pas l'animation
+// si le bandeau affiché est déjà le bon.
+export function setObi(coverEl, stateKey) {
+  if (!coverEl) return;
+  const st = STATE[stateKey];
+  const old = coverEl.querySelector(".obi");
+  if (old && st && old.textContent === st.label && old.classList.contains(st.color)) return;
+  old?.remove();
+  if (st) coverEl.append(h("div", { class: `obi ${st.color}` }, st.label));
+}
+
+// Frise d'étapes tamponnées (Demandes et fiche) : une étape franchie reste visible.
+const ORDER = ["sent", "downloading", "completed", "scanning", "available"];
+export function requestSteps(item, komgaEnabled) {
+  const idx = ORDER.indexOf(item.status);
+  const live = item.live_state;
+  const list = [
+    { key: "sent", label: "Envoyée", reached: idx >= 0 },
+    { key: "downloading", label: "Téléchargement", reached: idx >= 1 },
+    { key: "completed", label: "Téléchargée", reached: idx >= 2 },
+  ];
+  if (komgaEnabled) {
+    list.push({ key: "scanning", label: "Scannée", reached: idx >= 3 });
+    list.push({ key: "available", label: "Dans Komga", reached: idx >= 4 });
+  }
+  const now = [...list].reverse().find((s) => s.reached);
+  return h("div", { class: "steps", "aria-label": "Étapes de la demande" }, list.map((s) => {
+    let cls = "step";
+    if (s === now) {
+      cls += " now";
+      if (s.key === "available") cls += " green";
+      if (["error", "missing"].includes(live)) cls = "step done";
+    } else if (s.reached) cls += " done";
+    return h("span", { class: cls }, s.label);
+  }));
+}
+
+// Progression, vitesse et temps restant d'une demande envoyée (null si terminée).
+export function requestLive(it) {
+  if (it.live_state === "available") return null;
+  const pct = it.progress;
+  const known = pct !== null && pct !== undefined;
+  const liveColor = { error: "red", missing: "red", paused: "orange", unknown: "orange" }[it.live_state] || "ink";
+  // L'étape tamponnée dit déjà « téléchargement / scannée » : la pastille n'apparaît
+  // que pour ce que la frise ne dit pas (pause, erreur, introuvable, seed…).
+  const liveTag = ["downloading", "scanning", "completed"].includes(it.live_state) ? null
+    : h("span", { class: `tag ${liveColor}` }, it.live_label);
+  return h("div", { class: "req-live" },
+    known
+      ? h("div", { class: "progress", role: "progressbar", "aria-label": "Progression du téléchargement",
+          "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct) },
+        h("i", { style: `width:${pct}%` }))
+      : null,
+    h("div", { class: "req-numbers" },
+      liveTag,
+      known ? h("span", {}, `${pct.toLocaleString("fr-FR")} %`) : null,
+      it.live_state === "downloading" ? h("span", {}, speed(it.speed)) : null,
+      it.live_state === "downloading" ? h("span", {}, `reste ${eta(it.eta)}`) : null));
+}
+
+// Problème à afficher sous une demande : celui de Deluge prime sur celui de Komga.
+export function requestError(it) {
+  if (["error", "missing"].includes(it.live_state)) return null; // déjà dit par la pastille rouge
+  return it.komga_error ? h("div", { class: "req-error" }, it.komga_error) : null;
+}
+
+// Vrai si l'utilisateur est en train d'agir dans ce nœud : bouton armé ou occupé,
+// édition en cours, ou focus clavier à l'intérieur. On ne le reconstruit pas alors.
+export function isEngaged(node) {
+  return !!node && (node.querySelector(".armed, .busy, [data-editing]") !== null
+    || node.contains(document.activeElement));
+}
+
+// Compteur de la navigation : en cours + en attente (les terminées n'y comptent pas).
+export function pendingCount(data) {
+  return data.active.filter((it) => it.status !== "available").length + data.waiting.length;
+}
+
+// Signale à la coquille qu'une demande a changé (compteur de la navigation).
+export function requestsChanged() {
+  document.dispatchEvent(new CustomEvent("requests:changed"));
+}
+
+export function reducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 export const STATE = {
@@ -148,19 +267,23 @@ export async function busy(btn, fn) {
   }
 }
 
-// Bouton destructif en deux temps (pas de modale).
+// Bouton destructif en deux temps (pas de modale). `label` peut être une fonction
+// (libellé recalculé à chaque armement, ex. « Confirmer : retirer 3 »).
 export function confirmButton(label, confirmLabel, onConfirm, cls = "btn ghost danger small") {
-  const btn = h("button", { class: cls, type: "button" }, icon("trash"), label);
+  const text = h("span", {}, label);
+  const btn = h("button", { class: cls, type: "button" }, icon("trash"), text);
   let timer;
+  const disarm = () => { btn.classList.remove("armed"); text.textContent = label; };
   btn.addEventListener("click", async () => {
     if (!btn.classList.contains("armed")) {
       btn.classList.add("armed");
-      btn.lastChild.textContent = confirmLabel;
-      timer = setTimeout(() => { btn.classList.remove("armed"); btn.lastChild.textContent = label; }, 4000);
+      text.textContent = typeof confirmLabel === "function" ? confirmLabel() : confirmLabel;
+      timer = setTimeout(disarm, 4000);
       return;
     }
     clearTimeout(timer);
     await busy(btn, onConfirm);
+    if (btn.isConnected) disarm();
   });
   return btn;
 }

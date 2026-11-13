@@ -50,14 +50,17 @@ mangarr/
 | Méthode | Route | Rôle |
 |---|---|---|
 | GET | `/api/discover/{popular\|recent}?offset=` | Grilles d'accueil (cache 1 h), annotées avec l'état |
-| GET | `/api/search?q=` | Recherche MangaDex, annotée |
+| GET | `/api/search?q=&offset=` | Recherche MangaDex, annotée, par pages de 24 ; `next_offset` (ou `null`) pour « Afficher plus » |
 | GET | `/api/series/{mangadex_id}` | Fiche : titres, résumé FR/EN, statut, année, dernier tome, état demande, correspondance Komga (+ lien) |
-| GET | `/api/series/{id}/torrents?q=&all_languages=0` | Recherche Jackett (requête par défaut = titre FR sinon principal). Retourne résultats triés (`token`, titre, taille, seeders, leechers, date, indexeur, score, badges, `vf`, `trusted`) + `best: {token}` ou `best: null, reason: "…"` |
-| POST | `/api/requests` | `{token, root_folder_id, mode: "manual"\|"best"}` — en mode `best`, le backend revérifie que le token est bien le meilleur et passe le seuil |
+| GET | `/api/series/{id}/torrents?q=` | Recherche Jackett (requête par défaut = titre FR sinon principal). Retourne **tous** les résultats triés (`token`, titre, taille, seeders, leechers, date, indexeur, score, badges, `vf`, `trusted`, `discarded`) + `hidden`/`total` + `best: {token}` ou `best: null, reason: "…"`. Les `discarded` (autre langue, autre série) sont masqués par l'interface, qui filtre localement ; `all_languages` est ignoré |
+| POST | `/api/requests` | `{token, root_folder_id, mode: "manual"\|"best", replace?}` — en mode `best`, le backend revérifie que le token est bien le meilleur et passe le seuil. `replace: true` remplace le torrent d'une demande déjà envoyée (non terminée) : nouvel infohash, statut `sent`, suivi Komga remis à zéro ; l'ancien torrent reste dans Deluge. Sans `replace` : `ALREADY_REQUESTED` ; demande terminée : `REPLACE_AVAILABLE`. Sans dossier racine (id absent ou ≤ 0 et aucun défaut) : `NO_ROOT` |
 | GET | `/api/requests` | `{active: [...], waiting: [...]}` ; actifs fusionnés avec **un seul** `core.get_torrents_status` |
+| GET | `/api/requests/{id}` | Une demande avec son état Deluge (bloc « demande en cours » de la fiche) |
+| POST | `/api/requests/clear-available` | « Retirer les terminées » : `{removed: n}` |
 | DELETE | `/api/requests/{id}` | Retire de la liste (ne touche pas Deluge) |
 | POST | `/api/requests/{id}/scan` | « Scanner maintenant » |
 | POST | `/api/watchlist` | `{mangadex_id, root_folder_id, query?}` — mettre en attente |
+| PATCH | `/api/watchlist/{id}` | `{query}` — modifier la requête de relance d'une série en attente |
 | POST | `/api/watchlist/{id}/retry` | « Relancer maintenant » |
 | GET/POST | `/api/roots` | Lister / ajouter un dossier racine |
 | PATCH/DELETE | `/api/roots/{id}` | Défaut, bibliothèque Komga associée / supprimer (refusé s'il est utilisé par une demande active) |
@@ -170,7 +173,9 @@ Au premier démarrage : si `root_folders` est vide → insertion de `DELUGE_DOWN
 
 ## 7. Front
 
-- SPA vanilla à routage par hash : `#/` découverte, `#/search?q=`, `#/series/:id`, `#/requests`, `#/settings`.
+- SPA vanilla à routage par hash : `#/` découverte, `#/search?q=`, `#/series/:id` (`?replace=1` : ouvre directement la recherche de remplacement), `#/requests` (`?focus=<id>` : fait défiler jusqu'à la demande et la met brièvement en évidence), `#/settings`.
+- Fiche d'une série déjà envoyée : bloc « demande en cours » (frise, progression, liens) rafraîchi toutes les 5 s via `GET /api/requests/{id}` ; Jackett n'est interrogé que si l'on choisit « Remplacer le torrent ». Fermer la fiche (lien ou Échap) revient en arrière dans l'historique quand elle a été ouverte depuis la grille.
+- Demandes : sections En cours / Terminées (repliable) / En attente, mises à jour ligne par ligne sans casser un bouton armé, une édition ou le focus.
 - Grilles d'affiches (`grid-template-columns: repeat(auto-fill, minmax(…))`), pastille d'état sur chaque affiche, `prefers-color-scheme`, polling 5 s sur Demandes uniquement si `document.visibilityState === "visible"`.
 - Bandeau de statut global (appel `/api/status` au chargement puis toutes les 60 s).
 - Univers visuel « Bandeau (obi) » choisi via Impeccable ; tokens et règles dans `DESIGN.md`. Polices Archivo (condensée) + Figtree **chargées depuis Google Fonts** (et non auto-hébergées comme prévu initialement) ; sans Internet côté navigateur, repli sur les polices système.

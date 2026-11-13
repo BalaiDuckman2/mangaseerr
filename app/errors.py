@@ -31,6 +31,8 @@ MESSAGES: dict[str, tuple[int, str]] = {
     "NO_TRUSTED_RESULT": (422, "Aucun résultat VF fiable : choisissez un torrent manuellement ou mettez la série en attente."),
     "REQUEST_NOT_FOUND": (404, "Demande introuvable (peut-être déjà retirée)."),
     "NOT_COMPLETED": (409, "Le téléchargement n'est pas encore terminé."),
+    "REPLACE_AVAILABLE": (409, "Cette série est déjà disponible dans Komga : il n'y a pas de torrent à remplacer."),
+    "QUERY_EMPTY": (400, "La requête de recherche ne peut pas être vide."),
     # Dossiers racine
     "ROOT_NOT_FOUND": (404, "Dossier racine introuvable."),
     "ROOT_IN_USE": (409, "Ce dossier racine est utilisé par des demandes. Retirez-les d'abord."),

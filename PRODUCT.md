@@ -28,7 +28,7 @@ L'app est pensée pour la **VF uniquement** et les trackers français. Elle dét
 
 ## Operating Context
 
-- Accès en LAN uniquement, pas d'authentification intégrée.
+- Accès en LAN uniquement, protégé par un compte unique (identifiant + mot de passe, session par cookie).
 - Services existants : Jackett (:9117), Deluge 2.x Web UI (:8112), Komga (:25600).
 - Les chemins des dossiers racine sont ceux **vus par le conteneur Deluge**. Ceux de Komga peuvent différer selon les montages Docker.
 - Les couvertures passent par le proxy du backend, jamais par un lien direct vers MangaDex.

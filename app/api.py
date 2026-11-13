@@ -62,9 +62,10 @@ async def series(request: Request, series_id: str):
 
 
 @router.get("/series/{series_id}/torrents")
-async def series_torrents(request: Request, series_id: str, q: str | None = Query(None, max_length=200),
-                          all_languages: bool = False):
-    return await torrents.search(ctx_of(request), check_series_id(series_id), q, all_languages)
+async def series_torrents(request: Request, series_id: str, q: str | None = Query(None, max_length=200)):
+    # Tous les résultats sont renvoyés ; ceux à masquer par défaut portent `discarded: true`
+    # (le paramètre historique `all_languages` est ignoré : le filtre se fait côté interface).
+    return await torrents.search(ctx_of(request), check_series_id(series_id), q)
 
 
 # ---- demandes --------------------------------------------------------------------
@@ -73,6 +74,9 @@ class SendBody(BaseModel):
     token: str = Field(min_length=1, max_length=64)
     root_folder_id: int | None = None
     mode: Literal["manual", "best"] = "manual"
+    # Remplace le torrent d'une demande déjà envoyée (introuvable, en erreur…) ; sans lui,
+    # une série déjà demandée est refusée (ALREADY_REQUESTED).
+    replace: bool = False
 
 
 class WatchBody(BaseModel):
@@ -81,15 +85,30 @@ class WatchBody(BaseModel):
     query: str | None = Field(None, max_length=200)
 
 
+class WatchPatch(BaseModel):
+    query: str = Field(max_length=200)
+
+
 @router.post("/requests", status_code=201)
 async def create_request(request: Request, body: SendBody):
-    row = await requests.send_from_token(ctx_of(request), body.token, body.root_folder_id, body.mode)
+    row = await requests.send_from_token(ctx_of(request), body.token, body.root_folder_id, body.mode, body.replace)
     return {"id": row["id"], "status": row["status"], "destination": row["destination"]}
 
 
 @router.get("/requests")
 async def list_requests(request: Request):
     return await requests.list_requests(ctx_of(request))
+
+
+# Déclarée avant /requests/{request_id} : « clear-available » n'est pas un identifiant.
+@router.post("/requests/clear-available")
+async def clear_available(request: Request):
+    return {"removed": await requests.clear_available(ctx_of(request))}
+
+
+@router.get("/requests/{request_id}")
+async def get_request(request: Request, request_id: int):
+    return await requests.get_one(ctx_of(request), request_id)
 
 
 @router.delete("/requests/{request_id}", status_code=204)
@@ -108,6 +127,12 @@ async def scan_request(request: Request, request_id: int):
 async def add_watch(request: Request, body: WatchBody):
     row = await watchlist.add(ctx_of(request), check_series_id(body.mangadex_id), body.root_folder_id, body.query)
     return {"id": row["id"], "status": row["status"]}
+
+
+@router.patch("/watchlist/{request_id}")
+async def patch_watch(request: Request, request_id: int, body: WatchPatch):
+    row = await watchlist.set_query(ctx_of(request), request_id, body.query)
+    return {"id": row["id"], "status": row["status"], "search_query": row["search_query"]}
 
 
 @router.post("/watchlist/{request_id}/retry")

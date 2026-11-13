@@ -1,35 +1,62 @@
 import { api } from "../api.js";
-import { STATE, ago, busy, bytes, clear, cover, h, icon, toast } from "../ui.js";
+import {
+  STATE, ago, busy, bytes, clear, confirmButton, cover, h, icon, requestError, requestLive, requestStateKey,
+  requestSteps, requestsChanged, setObi, toast,
+} from "../ui.js";
 import { emptyBlock, errorBlock, lastBrowseHref, markSeries } from "./browse.js";
 
 const MAX_SCORE = 65; // ~ pack + format + VF + 300 seeders : au-delà la barre est pleine
 const PREF_ALL = "mangaseerr.allLanguages";
+const POLL_MS = 5000;
 
-export function renderSheet(id, onChange) {
+// Fiche série. `replace` : ouverte depuis « Chercher un autre torrent » (page Demandes),
+// la recherche de remplacement est directement dépliée.
+export function renderSheet(id, { replace = false, onLoaded = null } = {}) {
   const root = h("aside", { class: "sheet", "aria-label": "Fiche série" });
   root.append(h("div", { class: "skel", style: "height:180px" }));
-  load(root, id, onChange);
+  const poll = { stopped: false, timer: null, onVis: null };
+  root.cleanup = () => {
+    poll.stopped = true;
+    clearTimeout(poll.timer);
+    if (poll.onVis) document.removeEventListener("visibilitychange", poll.onVis);
+  };
+  load(root, id, { replace, onLoaded, poll });
   return root;
 }
 
-async function load(root, id, onChange) {
+async function load(root, id, opts) {
   let series, roots;
   try {
     [series, roots] = await Promise.all([api(`/series/${id}`), api("/roots")]);
   } catch (e) {
-    clear(root, closeBtn(), errorBlock(e.message, () => load(root, id, onChange)));
+    clear(root, closeBtn(), errorBlock(e.message, () => load(root, id, opts)));
     return;
   }
-  const state = { series, roots, query: null, allLanguages: readPref(), data: null };
-  const results = h("div", {});
-  const sendBar = h("div", { class: "send-bar" });
-  clear(root, closeBtn(), head(series), komgaNotice(series), requestNotice(series), sendBar, results);
-  buildSendBar(sendBar, results, state, onChange);
-  search(results, sendBar, state, onChange);
+  if (opts.poll.stopped) return;
+  opts.onLoaded?.(series);
+  const req = series.request;
+  const state = {
+    series, roots, root, poll: opts.poll,
+    query: null, allLanguages: readPref(), data: null, searched: false,
+    // remplacement possible tant que la demande n'est pas terminée
+    replacing: !!(opts.replace && req && !["waiting", "available"].includes(req.status)),
+    item: null, // dernière version connue de la demande (GET /requests/{id})
+  };
+  const headNode = head(series);
+  state.coverEl = headNode.querySelector(".cover");
+  state.komgaSlot = h("div", {});
+  state.reqSlot = h("div", {});
+  state.work = h("div", { class: "sheet-work" });
+  state.results = h("div", {});
+  clear(root, closeBtn(), headNode, state.komgaSlot, state.reqSlot, state.work);
+  buildControls(state);
+  state.work.append(state.results);
+  renderMode(state);
 }
 
 function closeBtn() {
-  return h("a", { class: "sheet-close", href: lastBrowseHref(), "aria-label": "Fermer la fiche" }, icon("close"));
+  // vrai lien (accessible, ouvrable ailleurs) ; app.js intercepte le clic pour revenir en arrière
+  return h("a", { class: "sheet-close", href: lastBrowseHref(), "aria-label": "Fermer la fiche (Échap)" }, icon("close"));
 }
 
 function head(s) {
@@ -57,116 +84,298 @@ function head(s) {
 }
 
 function komgaNotice(s) {
-  if (!s.komga_enabled || !s.komga_url || s.request?.status === "available") return null;
+  if (!s.komga_enabled || !s.komga_url) return null;
   return h("div", { class: "notice green" },
     h("span", { class: "grow" }, "Cette série est déjà dans Komga. Vous pouvez quand même envoyer un torrent."),
     h("a", { class: "btn ghost small", href: s.komga_url, target: "_blank", rel: "noopener" }, icon("external"), "Ouvrir dans Komga"));
 }
 
-function requestNotice(s) {
-  const r = s.request;
-  if (!r) return null;
-  if (r.status === "waiting") {
-    return h("div", { class: "notice orange" },
-      h("span", { class: "grow" }, "En attente : la recherche est relancée chaque nuit. Vous pouvez aussi envoyer un résultat maintenant."),
-      h("a", { class: "btn ghost small", href: "#/requests" }, "Voir"));
-  }
-  const avail = r.status === "available";
-  return h("div", { class: `notice ${avail ? "green" : "yellow"}` },
-    h("span", { class: "grow" }, avail ? "Demande terminée : disponible dans Komga." : `Déjà demandée, vers ${r.destination}.`),
-    avail && s.komga_url ? h("a", { class: "btn ghost small", href: s.komga_url, target: "_blank", rel: "noopener" }, icon("external"), "Ouvrir dans Komga") : null,
-    h("a", { class: "btn ghost small", href: "#/requests" }, "Voir la demande"));
+// ---- modes de la fiche ------------------------------------------------------------
+// sans demande / en attente : commandes + torrents ; demande envoyée : bloc « demande
+// en cours », les torrents ne se déplient (et ne se cherchent) que pour un remplacement.
+function renderMode(state) {
+  const req = state.series.request;
+  const sent = req && req.status !== "waiting";
+  clear(state.komgaSlot, sent ? null : komgaNotice(state.series));
+  const kind = state.reqSlot.firstChild?.dataset?.kind;
+  if (!req) clear(state.reqSlot);
+  else if (sent && kind !== "sent") clear(state.reqSlot, requestBlock(state));
+  else if (!sent && kind !== "waiting") clear(state.reqSlot, waitingBlock(state));
+  const showWork = !sent || state.replacing;
+  state.work.hidden = !showWork;
+  state.ui.replaceNote.hidden = !state.replacing;
+  state.ui.wait.hidden = !!req;
+  state.ui.sendLabel = state.replacing ? "Remplacer" : "Envoyer";
+  if (showWork && !state.searched) search(state);
+  else if (showWork && state.data) renderResults(state); // libellés « Envoyer » / « Remplacer »
+  if (req) startPolling(state);
 }
 
-function locked(state) {
-  const r = state.series.request;
-  return r && r.status !== "waiting";
+// Bloc « demande en cours » : frise, progression, erreur, destination, liens.
+function requestBlock(state) {
+  const req = state.series.request;
+  const info = h("div", { class: "req-block-info" }, h("div", { class: "skel", style: "height:64px;margin-top:10px" }));
+  const title = h("h2", { class: "disp" }, "Demande en cours");
+  const komga = h("a", { class: "btn obi-btn small", target: "_blank", rel: "noopener", hidden: true }, icon("external"), "Ouvrir dans Komga");
+  const replaceBtn = h("button", { class: "btn ghost small", type: "button", "aria-expanded": String(state.replacing) },
+    icon("refresh"), "Remplacer le torrent");
+  replaceBtn.addEventListener("click", () => {
+    state.replacing = !state.replacing;
+    replaceBtn.setAttribute("aria-expanded", String(state.replacing));
+    renderMode(state);
+    if (state.replacing) state.ui.query.focus({ preventScroll: false });
+  });
+  const actions = h("div", { class: "req-actions start" },
+    komga,
+    h("a", { class: "btn ghost small", href: `#/requests?focus=${req.id}` }, "Voir dans Demandes"),
+    replaceBtn);
+  const block = h("section", { class: "req-block", "aria-label": "Demande", dataset: { kind: "sent" } },
+    h("div", { class: "section-head" }, title), info, actions);
+  block.update = (it) => {
+    const failed = ["error", "missing"].includes(it.live_state);
+    const done = it.status === "available";
+    title.textContent = done ? "Demande terminée" : "Demande en cours";
+    clear(info,
+      requestSteps(it, it.komga_enabled),
+      requestLive(it),
+      requestError(it),
+      h("div", { class: "dest" }, "Vers ", h("b", {}, `${it.destination}/`)),
+      it.torrent_title ? h("div", { class: "dest" }, `${it.torrent_title}${it.source === "auto" ? " · envoi auto (relance nocturne)" : ""}`) : null);
+    komga.hidden = !it.komga_url;
+    if (it.komga_url) komga.href = it.komga_url;
+    // Remplacer : mis en avant quand le torrent est perdu ou en erreur ; impossible une fois terminé
+    replaceBtn.hidden = done;
+    replaceBtn.className = `btn ${failed ? "" : "ghost "}small`;
+  };
+  if (state.item?.id === req.id) block.update(state.item);
+  return block;
 }
 
-function buildSendBar(bar, results, state, onChange) {
-  const input = h("input", { class: "field", type: "search", value: "", placeholder: "Requête Jackett", "aria-label": "Requête de recherche de torrents", maxlength: "200" });
-  const relaunch = h("button", { class: "btn ghost", type: "submit" }, icon("refresh"), "Relancer");
+// Bloc « en attente » : requête de relance modifiable, annulation de l'attente.
+function waitingBlock(state) {
+  const req = state.series.request;
+  const input = h("input", { class: "field", id: "wait-query", type: "search", maxlength: "200", value: "" });
+  const save = h("button", { class: "btn ghost", type: "submit" }, "Enregistrer");
+  const last = h("div", { class: "meta" });
   const form = h("form", { class: "row", onsubmit: (e) => {
     e.preventDefault();
-    state.query = input.value.trim() || null;
-    search(results, bar, state, onChange);
-  } }, input, relaunch);
+    const query = input.value.trim();
+    if (!query) { toast("La requête de recherche ne peut pas être vide.", "error"); return; }
+    busy(save, async () => {
+      try {
+        const r = await api(`/watchlist/${req.id}`, { method: "PATCH", body: { query } });
+        input.value = r.search_query;
+        input.defaultValue = r.search_query;
+        toast("Requête de relance enregistrée.", "ok");
+      } catch (e2) { toast(e2.message, "error"); }
+    });
+  } }, input, save);
+  const cancel = confirmButton("Annuler l'attente", "Confirmer l'annulation", async () => {
+    try {
+      await api(`/requests/${req.id}`, { method: "DELETE" });
+      toast("Attente annulée.", "ok");
+      dropRequest(state);
+    } catch (e) { toast(e.message, "error"); }
+  });
+  const block = h("section", { class: "req-block", "aria-label": "Série en attente", dataset: { kind: "waiting" } },
+    h("div", { class: "section-head" }, h("h2", { class: "disp" }, "En attente")),
+    h("p", { class: "block-note" }, "La recherche est relancée chaque nuit avec la requête ci-dessous. Vous pouvez aussi envoyer un résultat maintenant."),
+    h("label", { class: "lbl", for: "wait-query" }, "Requête de relance"),
+    form, last,
+    h("div", { class: "req-actions start" },
+      h("a", { class: "btn ghost small", href: `#/requests?focus=${req.id}` }, "Voir dans Demandes"), cancel));
+  block.update = (it) => {
+    // ne pas écraser une saisie en cours
+    if (document.activeElement !== input && input.value === input.defaultValue) {
+      input.value = it.search_query || "";
+      input.defaultValue = input.value;
+    }
+    last.textContent = it.last_search_at
+      ? `Dernière tentative ${ago(it.last_search_at)} : ${it.last_search_result}`
+      : "Pas encore relancée : première tentative cette nuit.";
+  };
+  if (state.item?.id === req.id) block.update(state.item);
+  return block;
+}
 
-  const select = h("select", { class: "select", id: "root-select", "aria-label": "Dossier racine" },
-    state.roots.map((r) => h("option", { value: r.id, selected: r.is_default || null }, r.path + (r.is_default ? " (défaut)" : ""))));
+// La demande a disparu (annulée ici ou retirée ailleurs) : retour à la fiche normale.
+function dropRequest(state) {
+  state.series.request = null;
+  state.item = null;
+  state.replacing = false;
+  const key = state.series.komga_url ? "in_komga" : null;
+  setObi(state.coverEl, key);
+  markSeries(state.series, key);
+  requestsChanged();
+  renderMode(state);
+}
+
+// Rafraîchit le bloc de demande tant que la fiche est ouverte et la demande pas terminée.
+function startPolling(state) {
+  const poll = state.poll;
+  if (poll.running) return;
+  poll.running = true;
+  const tick = async () => {
+    clearTimeout(poll.timer);
+    const req = state.series.request;
+    if (poll.stopped || !state.root.isConnected || !req) { poll.running = false; return; }
+    if (document.visibilityState !== "visible" || poll.inflight) return; // repris par visibilitychange
+    let it;
+    poll.inflight = true;
+    try {
+      it = await api(`/requests/${req.id}`);
+    } catch (e) {
+      if (e.code === "REQUEST_NOT_FOUND") { poll.running = false; dropRequest(state); return; }
+      poll.timer = setTimeout(tick, POLL_MS * 2); // service muet : on réessaie plus tard
+      return;
+    } finally {
+      poll.inflight = false;
+    }
+    if (poll.stopped || state.series.request?.id !== it.id) { poll.running = false; return; }
+    const changed = state.series.request.status !== it.status;
+    const wasWaiting = state.series.request.status === "waiting";
+    state.item = it;
+    state.series.request = { ...state.series.request, status: it.status, destination: it.destination,
+      root_folder_id: it.root_folder_id };
+    // envoyée entre-temps (relance nocturne, autre onglet) : la fiche change de mode
+    if (wasWaiting && it.status !== "waiting") renderMode(state);
+    state.reqSlot.firstChild?.update?.(it);
+    const key = requestStateKey(it);
+    setObi(state.coverEl, key);
+    markSeries(state.series, key);
+    if (changed) requestsChanged();
+    if (it.status === "available") { poll.running = false; return; } // terminé : plus rien à suivre
+    poll.timer = setTimeout(tick, POLL_MS);
+  };
+  poll.kick = tick;
+  if (!poll.onVis) {
+    poll.onVis = () => { if (document.visibilityState === "visible" && poll.running) tick(); };
+    document.addEventListener("visibilitychange", poll.onVis);
+  }
+  tick();
+}
+
+// ---- commandes : action principale, destination, requête, filtre ------------------
+function buildControls(state) {
+  const noRoot = !state.roots.length;
+  const best = h("button", { class: "btn obi-btn", type: "button", disabled: true }, icon("star"), "Meilleur résultat");
+  const wait = h("button", { class: "btn ghost", type: "button", disabled: noRoot || null }, icon("clock"), "Mettre en attente");
+  const reason = h("div", { class: "best-reason", "aria-live": "polite" }, "Recherche en cours…");
+
+  const current = state.series.request?.root_folder_id;
+  const select = noRoot ? null : h("select", { class: "select", id: "root-select" },
+    state.roots.map((r) => h("option", {
+      value: r.id,
+      selected: (current ? r.id === current : r.is_default) || null,
+    }, r.path + (r.is_default ? " (défaut)" : ""))));
+  const rootRow = noRoot
+    ? h("div", { class: "notice orange no-root" },
+        h("span", { class: "grow" }, "Aucun dossier racine : ajoutez-en un dans Réglages pour pouvoir envoyer un torrent ou mettre la série en attente."),
+        h("a", { class: "btn ghost small", href: "#/settings" }, "Ouvrir les réglages"))
+    : h("div", { class: "field-group" }, h("label", { class: "lbl", for: "root-select" }, "Télécharger dans"), select);
+
+  const input = h("input", { class: "field", id: "torrent-query", type: "search", value: "", placeholder: "Requête automatique", maxlength: "200" });
+  const form = h("form", { class: "field-group", onsubmit: (e) => {
+    e.preventDefault();
+    state.query = input.value.trim() || null;
+    search(state);
+  } },
+  h("label", { class: "lbl", for: "torrent-query" }, "Requête de recherche"),
+  h("div", { class: "row" }, input, h("button", { class: "btn ghost", type: "submit" }, icon("refresh"), "Rechercher")));
+
   const all = h("input", { type: "checkbox", checked: state.allLanguages || null });
   all.addEventListener("change", () => {
     state.allLanguages = all.checked;
     try { localStorage.setItem(PREF_ALL, all.checked ? "1" : "0"); } catch { /* stockage indisponible */ }
-    search(results, bar, state, onChange);
+    if (state.data) renderResults(state); // filtre local : pas de nouvelle recherche Jackett
   });
-
-  const best = h("button", { class: "btn obi-btn", type: "button", disabled: true }, icon("star"), "Meilleur résultat");
-  const reason = h("div", { class: "best-reason" }, "Recherche en cours…");
-  const wait = h("button", { class: "btn ghost", type: "button" }, icon("clock"), "Mettre en attente");
-  if (state.series.request) wait.hidden = true;
 
   best.addEventListener("click", () => {
-    if (state.data?.best) send(best, state, state.data.best.token, "best", onChange);
+    if (state.data?.best) send(best, state, state.data.best.token, "best");
   });
   wait.addEventListener("click", () => busy(wait, async () => {
+    const rootId = rootIdOf(state);
+    if (rootId === null) return;
     try {
-      await api("/watchlist", { method: "POST", body: {
-        mangadex_id: state.series.id, root_folder_id: Number(select.value), query: state.query || undefined } });
+      const r = await api("/watchlist", { method: "POST", body: {
+        mangadex_id: state.series.id, root_folder_id: rootId, query: state.query || undefined } });
       toast("Série mise en attente : elle sera relancée cette nuit.", "ok");
+      state.series.request = { id: r.id, status: "waiting", root_folder_id: rootId };
+      setObi(state.coverEl, "waiting");
       markSeries(state.series, "waiting");
-      onChange();
+      requestsChanged();
+      renderMode(state);
     } catch (e) { toast(e.message, "error"); }
   }));
 
-  bar.append(
+  const replaceNote = h("div", { class: "notice yellow", hidden: true },
+    h("span", { class: "grow" }, "Remplacement : le torrent choisi remplacera celui de la demande. L'ancien reste dans Deluge ; supprimez-le depuis Deluge si besoin."),
+    h("button", { class: "btn ghost small", type: "button", onclick: () => {
+      state.replacing = false;
+      state.reqSlot.querySelector("[aria-expanded]")?.setAttribute("aria-expanded", "false");
+      renderMode(state);
+    } }, "Annuler"));
+
+  state.work.append(replaceNote, h("div", { class: "send-bar" },
+    h("div", { class: "primary-actions" }, h("div", { class: "row" }, best, wait), reason),
+    rootRow,
     form,
-    h("div", { class: "row" },
-      h("label", { class: "sr", for: "root-select" }, "Dossier racine"),
-      select,
-      h("label", { class: "check" }, all, "Afficher aussi les résultats écartés")),
-    h("div", { class: "row" }, best, wait),
-    reason);
-  state.ui = { input, best, reason, wait, select };
+    h("label", { class: "check" }, all, "Afficher aussi les résultats écartés")));
+  state.ui = { query: input, best, reason, wait, select, noRoot, replaceNote, sendLabel: "Envoyer" };
 }
 
-async function search(results, bar, state, onChange) {
-  const { input, best, reason } = state.ui;
+function rootIdOf(state) {
+  const v = Number(state.ui.select?.value);
+  return Number.isInteger(v) && v > 0 ? v : null;
+}
+
+async function search(state) {
+  const { query, best, reason } = state.ui;
+  state.searched = true;
   best.disabled = true;
   reason.textContent = "Recherche en cours sur Jackett…";
-  clear(results, h("div", { class: "results-head" }, h("h2", { class: "disp" }, "Torrents")),
+  clear(state.results, h("div", { class: "results-head" }, h("h2", { class: "disp" }, "Torrents")),
     ...Array.from({ length: 5 }, () => h("div", { class: "skel", style: "height:44px;margin:10px 0" })));
   const params = new URLSearchParams();
   if (state.query) params.set("q", state.query);
-  if (state.allLanguages) params.set("all_languages", "true");
   let data;
   try {
     data = await api(`/series/${state.series.id}/torrents?${params}`);
   } catch (e) {
     reason.textContent = "";
-    clear(results, h("div", { class: "results-head" }, h("h2", { class: "disp" }, "Torrents")),
-      errorBlock(e.message, () => search(results, bar, state, onChange)));
+    clear(state.results, h("div", { class: "results-head" }, h("h2", { class: "disp" }, "Torrents")),
+      errorBlock(e.message, () => search(state)));
     return;
   }
   state.data = data;
   // Requêtes automatiques : affichées en indication, le champ reste libre pour une requête perso.
-  if (!state.query) input.placeholder = `Auto : ${data.queries.join(" · ")}`;
+  if (!state.query) query.placeholder = `Auto : ${data.queries.join(" · ")}`;
+  renderResults(state);
+}
 
-  if (locked(state)) {
-    reason.textContent = "Une demande existe déjà pour cette série.";
+function renderResults(state) {
+  const { best, reason, noRoot } = state.ui;
+  const data = state.data;
+  if (noRoot) {
+    best.disabled = true;
+    reason.textContent = "Envoi impossible : aucun dossier racine.";
   } else if (data.best) {
     best.disabled = false;
-    reason.textContent = `Enverra « ${data.best.title} » (${bytes(data.best.size)}, ${data.best.seeders} seeders).`;
+    reason.textContent = `${state.replacing ? "Remplacera par" : "Enverra"} « ${data.best.title} » (${bytes(data.best.size)}, ${data.best.seeders} seeders).`;
   } else {
+    best.disabled = true;
     reason.textContent = `Bouton indisponible : ${data.best_reason}.`;
   }
 
-  const head = h("div", { class: "results-head" },
-    h("h2", { class: "disp" }, "Torrents"),
-    h("span", { class: "meta" }, `${data.results.length} affiché${data.results.length > 1 ? "s" : ""}` +
-      (data.hidden ? ` · ${data.hidden} écarté${data.hidden > 1 ? "s" : ""} (autre langue ou autre série)` : "")));
-  if (!data.results.length) {
-    clear(results, head, emptyBlock(
+  const visible = state.allLanguages ? data.results : data.results.filter((r) => !r.discarded);
+  const hidden = data.results.length - visible.length;
+  const s = (n) => (n > 1 ? "s" : "");
+  const summary = state.allLanguages
+    ? `${visible.length} résultat${s(visible.length)}${data.hidden ? `, dont ${data.hidden} écarté${s(data.hidden)}` : ""}`
+    : `${visible.length} affiché${s(visible.length)}` + (hidden ? ` · ${hidden} écarté${s(hidden)} (autre langue ou autre série)` : "");
+  const head = h("div", { class: "results-head" }, h("h2", { class: "disp" }, "Torrents"), h("span", { class: "meta" }, summary));
+  if (!visible.length) {
+    clear(state.results, head, emptyBlock(
       data.total ? "Aucun résultat VF" : "Aucun résultat",
       data.total
         ? "Des résultats ont été écartés (autre langue ou autre série). Essayez une autre requête, affichez les résultats écartés, ou mettez la série en attente."
@@ -174,17 +383,19 @@ async function search(results, bar, state, onChange) {
     return;
   }
   const bestToken = data.best?.token;
-  const ordered = bestToken ? [data.best, ...data.results.filter((r) => r.token !== bestToken)] : data.results;
+  const top = visible.find((r) => r.token === bestToken);
+  const ordered = top ? [top, ...visible.filter((r) => r !== top)] : visible;
   const cols = h("div", { class: "result-cols", "aria-hidden": "true" },
     h("span", {}, "Torrent"), h("span", {}, "Taille"), h("span", { title: "Seeders / leechers" }, "S / L"), h("span", {}, "Score"), h("span", {}));
-  clear(results, head, cols, ordered.map((r) => resultRow(r, r.token === bestToken, state, onChange)));
+  clear(state.results, head, cols, ordered.map((r) => resultRow(r, r.token === bestToken, state)));
 }
 
-function resultRow(r, isBest, state, onChange) {
+function resultRow(r, isBest, state) {
   const pct = Math.max(0, Math.min(100, (r.score / MAX_SCORE) * 100));
-  const btn = h("button", { class: "btn small", type: "button", disabled: locked(state) || null,
-    "aria-label": `Envoyer ${r.title} à Deluge` }, icon("send"), "Envoyer");
-  btn.addEventListener("click", () => send(btn, state, r.token, "manual", onChange));
+  const label = state.ui.sendLabel;
+  const btn = h("button", { class: "btn small send", type: "button", disabled: state.ui.noRoot || null,
+    "aria-label": `${label} : ${r.title}` }, icon("send"), label);
+  btn.addEventListener("click", () => send(btn, state, r.token, "manual"));
   return h("div", { class: `result${isBest ? " best" : ""}` },
     h("div", { class: "c-main" },
       h("div", { class: "rt" }, r.title),
@@ -201,14 +412,27 @@ function resultRow(r, isBest, state, onChange) {
     btn);
 }
 
-async function send(btn, state, token, mode, onChange) {
+async function send(btn, state, token, mode) {
+  const rootId = rootIdOf(state);
+  if (rootId === null) { toast("Aucun dossier racine : ajoutez-en un dans Réglages.", "error"); return; }
+  const replacing = state.replacing;
   await busy(btn, async () => {
     try {
       const res = await api("/requests", { method: "POST", body: {
-        token, mode, root_folder_id: Number(state.ui.select.value) } });
-      toast(`Envoyé à Deluge → ${res.destination}`, "ok");
+        token, mode, root_folder_id: rootId, replace: replacing || undefined } });
+      toast(replacing ? `Torrent remplacé → ${res.destination}` : `Envoyé à Deluge → ${res.destination}`, "ok");
+      // la fiche passe en « demande en cours » sans tout recharger ni relancer Jackett
+      state.series.request = { id: res.id, status: res.status, destination: res.destination, root_folder_id: rootId };
+      state.item = null;
+      state.replacing = false;
+      setObi(state.coverEl, "requested");
       markSeries(state.series, "requested");
-      onChange();
+      requestsChanged();
+      clear(state.reqSlot); // le bloc est reconstruit pour la nouvelle demande
+      renderMode(state);
+      state.poll.kick?.(); // état Deluge tout de suite, sans attendre le prochain passage
+      state.reqSlot.querySelector("h2")?.setAttribute("tabindex", "-1");
+      state.reqSlot.querySelector("h2")?.focus({ preventScroll: false });
     } catch (e) {
       toast(e.message, "error");
       if (e.code === "TOKEN_EXPIRED") state.ui.reason.textContent = e.message;

@@ -109,11 +109,20 @@ async def test_best_button_refused_below_threshold(client, mock, deluge):
 
 
 async def test_show_other_languages(client, mock):
+    """Les résultats écartés sont renvoyés avec un indicateur : l'interface les filtre
+    localement, sans relancer Jackett quand on coche « Afficher aussi les écartés »."""
     fakes.mock_mangadex(mock)
-    fakes.mock_jackett(mock, fakes.item("One Piece ENG CBZ", indexer=("nyaa", "Nyaa")))
-    assert (await search_torrents(client))["results"] == []
-    data = await search_torrents(client, all_languages="true")
-    assert len(data["results"]) == 1 and data["results"][0]["vf"] is False
+    route = fakes.mock_jackett(mock, fakes.item("One Piece ENG CBZ", indexer=("nyaa", "Nyaa")),
+                               fakes.item("One Piece T01 FR CBZ"))
+    data = await search_torrents(client)
+    assert data["total"] == 2 and data["hidden"] == 1
+    by_title = {r["title"]: r for r in data["results"]}
+    assert by_title["One Piece ENG CBZ"]["discarded"] is True and by_title["One Piece ENG CBZ"]["vf"] is False
+    assert by_title["One Piece T01 FR CBZ"]["discarded"] is False
+    # l'ancien paramètre est toléré et ne change rien
+    again = await search_torrents(client, all_languages="true")
+    assert again["hidden"] == 1 and len(again["results"]) == 2
+    assert route.called
 
 
 async def test_custom_query(client, mock):
@@ -274,11 +283,13 @@ async def test_akira_does_not_send_dragon_ball(client, mock, deluge):
     mock.get(fakes.jackett_link(3)).mock(return_value=httpx.Response(200, content=torrent))
     data = (await client.get(f"/api/series/{fakes.SERIES_ID}/torrents")).json()
     assert data["best"]["title"].startswith("Akira.Edition.Originale")
-    titles = [r["title"] for r in data["results"]]
-    assert titles[0].startswith("Akira.Edition") and not any(t.startswith("Berserk") for t in titles)
+    shown = [r["title"] for r in data["results"] if not r["discarded"]]
+    assert shown[0].startswith("Akira.Edition") and not any(t.startswith("Berserk") for t in shown)
     dbz = next(r for r in data["results"] if r["title"].startswith("Dragon"))
-    assert not dbz["trusted"] and "Autre série ?" in dbz["badges"]
+    assert not dbz["trusted"] and "Autre série ?" in dbz["badges"] and not dbz["discarded"]
     assert data["hidden"] == 1  # Berserk : aucun rapport, masqué par défaut
+    berserk = next(r for r in data["results"] if r["title"].startswith("Berserk"))
+    assert berserk["discarded"] is True
     r = await client.post("/api/requests", json={"token": data["best"]["token"], "mode": "best"})
     assert r.status_code == 201 and ih in deluge.torrents
 
@@ -359,3 +370,130 @@ async def test_jojo_sbr_found_with_english_title(client, mock, deluge, komga):
     assert len([r for r in data["results"] if r["title"] == good]) == 1  # dédoublonné
     # la Part 3 ne passe pas : « JoJo no Kimyou na Bouken » seul n'est qu'un nom de franchise
     assert not any(r["title"].startswith("JoJo.no.Kimyou.na.Bouken.Part.3") and r["trusted"] for r in data["results"])
+
+
+# ---- remplacement d'un torrent ------------------------------------------------------
+
+async def two_results(client, mock):
+    """Deux torrents distincts pour la même série ; renvoie ({titre: token}, infohash 1, infohash 2)."""
+    fakes.mock_mangadex(mock)
+    t1, ih1 = fakes.make_torrent("One Piece T01-T20 FR CBZ")
+    t2, ih2 = fakes.make_torrent("One Piece Intégrale FR CBZ")
+    fakes.mock_jackett(
+        mock,
+        fakes.item("One Piece T01-T20 FR CBZ", link=fakes.jackett_link(1)),
+        fakes.item("One Piece Intégrale FR CBZ", link=fakes.jackett_link(2)),
+    )
+    mock.get(fakes.jackett_link(1)).mock(return_value=httpx.Response(200, content=t1))
+    mock.get(fakes.jackett_link(2)).mock(return_value=httpx.Response(200, content=t2))
+    data = await search_torrents(client)
+    return {r["title"]: r["token"] for r in data["results"]}, ih1, ih2
+
+
+async def test_replace_after_missing_torrent(client, mock, deluge, komga):
+    tokens, ih1, ih2 = await two_results(client, mock)
+    req_id = (await client.post("/api/requests", json={"token": tokens["One Piece T01-T20 FR CBZ"]})).json()["id"]
+    # état hérité de l'ancien torrent, qui ne doit pas survivre au remplacement
+    await client.ctx.db.update_request(req_id, status="completed", completed_at="2025-01-01T00:00:00+00:00",
+                                       scan_requested_at="2025-01-01T00:00:00+00:00", scan_checks=2,
+                                       komga_error="KOMGA_SERIES_NOT_FOUND", komga_series_id="old")
+    del deluge.torrents[ih1]  # supprimé à la main dans Deluge
+    assert (await client.get(f"/api/requests/{req_id}")).json()["live_state"] == "missing"
+
+    r = await client.post("/api/requests", json={"token": tokens["One Piece Intégrale FR CBZ"], "replace": True})
+    assert r.status_code == 201, r.text
+    assert r.json()["id"] == req_id and r.json()["status"] == "sent"
+    row = await client.ctx.db.get_request(req_id)
+    assert row["infohash"] == ih2 and row["torrent_title"] == "One Piece Intégrale FR CBZ"
+    assert row["scan_requested_at"] is None and row["scan_checks"] == 0 and row["komga_error"] is None
+    assert row["completed_at"] is None and row["komga_series_id"] is None
+    assert ih2 in deluge.torrents
+    one = (await client.get(f"/api/requests/{req_id}")).json()
+    assert one["live_state"] == "downloading" and one["progress"] == 12.5 and one["root_folder_id"]
+
+
+async def test_replace_with_same_torrent_allowed(client, mock, deluge):
+    """Le torrent a disparu de Deluge : on peut renvoyer le même (son infohash est le sien)."""
+    tokens, ih1, _ = await two_results(client, mock)
+    tok = tokens["One Piece T01-T20 FR CBZ"]
+    req_id = (await client.post("/api/requests", json={"token": tok})).json()["id"]
+    del deluge.torrents[ih1]
+    r = await client.post("/api/requests", json={"token": tok, "replace": True})
+    assert r.status_code == 201 and r.json()["id"] == req_id and ih1 in deluge.torrents
+
+
+async def test_replace_refused_without_flag(client, mock, deluge):
+    tokens, _, ih2 = await two_results(client, mock)
+    await client.post("/api/requests", json={"token": tokens["One Piece T01-T20 FR CBZ"]})
+    r = await client.post("/api/requests", json={"token": tokens["One Piece Intégrale FR CBZ"]})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "ALREADY_REQUESTED"
+    assert ih2 not in deluge.torrents
+
+
+async def test_replace_refused_when_available(client, mock, deluge):
+    tokens, _, ih2 = await two_results(client, mock)
+    req_id = (await client.post("/api/requests", json={"token": tokens["One Piece T01-T20 FR CBZ"]})).json()["id"]
+    await client.ctx.db.update_request(req_id, status="available")
+    r = await client.post("/api/requests", json={"token": tokens["One Piece Intégrale FR CBZ"], "replace": True})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "REPLACE_AVAILABLE"
+    assert ih2 not in deluge.torrents
+
+
+async def test_replace_refuses_hash_of_another_request(client, mock, deluge):
+    tokens, _, _ = await two_results(client, mock)
+    assert (await client.post("/api/requests", json={"token": tokens["One Piece T01-T20 FR CBZ"]})).status_code == 201
+    fakes.mock_mangadex(mock, fakes.manga(), fakes.manga(id_=fakes.OTHER_ID, title="Other", fr=None))
+    r = await client.get(f"/api/series/{fakes.OTHER_ID}/torrents")
+    other = {x["title"]: x["token"] for x in r.json()["results"]}
+    assert (await client.post("/api/requests", json={"token": other["One Piece Intégrale FR CBZ"]})).status_code == 201
+    # « Other » tente de reprendre le torrent déjà utilisé par One Piece
+    r = await client.post("/api/requests", json={"token": other["One Piece T01-T20 FR CBZ"], "replace": True})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "ALREADY_REQUESTED"
+
+
+async def test_get_one_request_and_clear_available(client, mock, deluge, komga):
+    tokens, _, _ = await two_results(client, mock)
+    req_id = (await client.post("/api/requests", json={"token": tokens["One Piece T01-T20 FR CBZ"]})).json()["id"]
+    assert (await client.get("/api/requests/999")).status_code == 404
+    series = (await client.get(f"/api/series/{fakes.SERIES_ID}")).json()
+    assert series["request"]["id"] == req_id and series["request"]["root_folder_id"]
+    # rien à retirer tant que la demande n'est pas terminée
+    assert (await client.post("/api/requests/clear-available")).json() == {"removed": 0}
+    await client.ctx.db.update_request(req_id, status="available")
+    assert (await client.post("/api/requests/clear-available")).json() == {"removed": 1}
+    assert (await client.get(f"/api/requests/{req_id}")).status_code == 404
+
+
+# ---- dossier racine absent et pagination de la recherche ---------------------------
+
+async def test_no_root_folder(client, mock, deluge):
+    fakes.mock_mangadex(mock)
+    fakes.mock_jackett(mock, fakes.item("One Piece T01-T20 FR CBZ", link=fakes.jackett_link(1)))
+    root = (await client.get("/api/roots")).json()[0]
+    assert (await client.delete(f"/api/roots/{root['id']}")).status_code == 204
+    token = (await search_torrents(client))["results"][0]["token"]
+    for body in ({"token": token}, {"token": token, "root_folder_id": 0}, {"token": token, "root_folder_id": 42}):
+        r = await client.post("/api/requests", json=body)
+        assert r.status_code == 409 and r.json()["error"]["code"] == "NO_ROOT", body
+    r = await client.post("/api/watchlist", json={"mangadex_id": fakes.SERIES_ID, "root_folder_id": 0})
+    assert r.json()["error"]["code"] == "NO_ROOT"
+    assert deluge.torrents == {}
+
+
+async def test_unknown_root_with_roots_defined(client, mock, deluge):
+    fakes.mock_mangadex(mock)
+    fakes.mock_jackett(mock, fakes.item("One Piece T01-T20 FR CBZ", link=fakes.jackett_link(1)))
+    token = (await search_torrents(client))["results"][0]["token"]
+    r = await client.post("/api/requests", json={"token": token, "root_folder_id": 42})
+    assert r.status_code == 404 and r.json()["error"]["code"] == "ROOT_NOT_FOUND"
+
+
+async def test_search_next_offset(client, mock, komga):
+    many = [fakes.manga(id_=f"00000000-0000-4000-8000-{i:012d}", title=f"Serie {i}", fr=None) for i in range(3)]
+    fakes.mock_mangadex(mock, *many)
+    page = {"result": "ok", "data": many, "total": 60, "offset": 0, "limit": 24}
+    route = mock.get(f"{fakes.MD}/manga").mock(return_value=httpx.Response(200, json=page))
+    assert (await client.get("/api/search", params={"q": "serie"})).json()["next_offset"] == 24
+    r = await client.get("/api/search", params={"q": "serie", "offset": 48})
+    assert r.json()["next_offset"] is None
+    assert route.calls.last.request.url.params["offset"] == "48"

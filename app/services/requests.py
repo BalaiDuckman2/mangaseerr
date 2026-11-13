@@ -47,13 +47,18 @@ class SeriesRef:
 
 
 async def resolve_root(ctx: Context, root_id: int | None) -> dict:
+    # 0 ou négatif : aucun dossier choisi (sélecteur vide côté interface) → dossier par défaut.
+    if root_id is not None and root_id <= 0:
+        root_id = None
     root = await ctx.db.get_root(root_id)
     if root is None:
-        raise AppError("ROOT_NOT_FOUND" if root_id is not None else "NO_ROOT")
+        if root_id is None or not await ctx.db.list_roots():
+            raise AppError("NO_ROOT")
+        raise AppError("ROOT_NOT_FOUND")
     return root
 
 
-async def send_from_token(ctx: Context, token: str, root_id: int | None, mode: str) -> dict:
+async def send_from_token(ctx: Context, token: str, root_id: int | None, mode: str, replace: bool = False) -> dict:
     stored = torrents.resolve(ctx, token)
     if mode == "best":
         # Revérification côté serveur : le front ne peut pas forcer un envoi « auto ».
@@ -61,18 +66,32 @@ async def send_from_token(ctx: Context, token: str, root_id: int | None, mode: s
             raise AppError("NO_TRUSTED_RESULT")
     root = await resolve_root(ctx, root_id)
     series = SeriesRef.from_series(await catalog.get_series_raw(ctx, stored.mangadex_id))
-    return await dispatch(ctx, series, root, stored.result, source="manual")
+    return await dispatch(ctx, series, root, stored.result, source="manual", replace=replace)
+
+
+async def _hash_taken(ctx: Context, infohash: str, own_id: int | None) -> bool:
+    """Infohash déjà utilisé par une AUTRE demande (renvoyer son propre torrent reste permis)."""
+    other = await ctx.db.get_request_by_hash(infohash)
+    return other is not None and other["id"] != own_id
 
 
 async def dispatch(ctx: Context, series: SeriesRef, root: dict, result: TorrentResult, *, source: str,
-                   search_query: str | None = None) -> dict:
-    """Envoie un résultat à Deluge et enregistre/actualise la demande de la série."""
+                   search_query: str | None = None, replace: bool = False) -> dict:
+    """Envoie un résultat à Deluge et enregistre/actualise la demande de la série.
+
+    `replace` : la série a déjà une demande envoyée (torrent introuvable, en erreur…) ;
+    on lui associe un autre torrent. L'ancien reste dans Deluge : on ne le supprime pas.
+    Une demande terminée (disponible dans Komga) ne se remplace pas."""
     async with ctx.series_locks[series.mangadex_id]:
         existing = await ctx.db.get_request_by_series(series.mangadex_id)
         if existing and existing["status"] != WAITING:
-            raise AppError("ALREADY_REQUESTED")
+            if not replace:
+                raise AppError("ALREADY_REQUESTED")
+            if existing["status"] == AVAILABLE:
+                raise AppError("REPLACE_AVAILABLE")
+        own_id = existing["id"] if existing else None
         known_hash = result.infohash or magnet_infohash(result.magnet or "")
-        if known_hash and await ctx.db.get_request_by_hash(known_hash):
+        if known_hash and await _hash_taken(ctx, known_hash, own_id):
             raise AppError("ALREADY_REQUESTED")
 
         if result.link:
@@ -83,7 +102,7 @@ async def dispatch(ctx: Context, series: SeriesRef, root: dict, result: TorrentR
             raise AppError("TORRENT_DOWNLOAD_FAILED", detail="ni lien ni magnet")
 
         computed = info_hash(payload) if kind == "file" else magnet_infohash(payload)
-        if computed and computed != known_hash and await ctx.db.get_request_by_hash(computed):
+        if computed and computed != known_hash and await _hash_taken(ctx, computed, own_id):
             raise AppError("ALREADY_REQUESTED")
 
         dest = paths.destination(root["path"], series.folder_name)
@@ -100,6 +119,8 @@ async def dispatch(ctx: Context, series: SeriesRef, root: dict, result: TorrentR
             root_folder_id=root["id"], destination=dest, status=SENT, source=source,
             infohash=infohash, torrent_title=result.title, indexer=result.indexer,
             size_bytes=result.size, sent_at=now_iso(), komga_error=None,
+            # repart de zéro (après un remplacement, rien de l'ancien torrent ne subsiste)
+            completed_at=None, scan_requested_at=None, scan_checks=0, komga_series_id=None,
         )
         if search_query:
             fields["search_query"] = search_query
@@ -197,9 +218,8 @@ def _public_row(ctx: Context, row: dict) -> dict:
     }
 
 
-async def list_requests(ctx: Context) -> dict:
-    active = await ctx.db.requests_by_status(*ACTIVE_STATUSES)
-    waiting = await ctx.db.requests_by_status(WAITING)
+async def _live_items(ctx: Context, active: list[dict]) -> tuple[list[dict], str | None]:
+    """Fusionne des demandes envoyées avec l'état Deluge (un seul appel pour toutes)."""
     statuses: dict[str, dict] = {}
     deluge_error = None
     hashes = [r["infohash"] for r in active if r["infohash"] and r["status"] != AVAILABLE]
@@ -224,6 +244,13 @@ async def list_requests(ctx: Context) -> dict:
             can_scan=ctx.komga_enabled and row["status"] in (COMPLETED, SCANNING, AVAILABLE),
         )
         items.append(item)
+    return items, deluge_error
+
+
+async def list_requests(ctx: Context) -> dict:
+    active = await ctx.db.requests_by_status(*ACTIVE_STATUSES)
+    waiting = await ctx.db.requests_by_status(WAITING)
+    items, deluge_error = await _live_items(ctx, active)
     return {
         "active": items,
         "waiting": [_public_row(ctx, r) for r in waiting],
@@ -232,7 +259,29 @@ async def list_requests(ctx: Context) -> dict:
     }
 
 
+async def get_one(ctx: Context, request_id: int) -> dict:
+    """Une seule demande avec son état Deluge (bloc « demande en cours » de la fiche)."""
+    row = await ctx.db.get_request(request_id)
+    if row is None:
+        raise AppError("REQUEST_NOT_FOUND")
+    if row["status"] == WAITING:
+        item, deluge_error = _public_row(ctx, row), None
+    else:
+        items, deluge_error = await _live_items(ctx, [row])
+        item = items[0]
+    return {**item, "root_folder_id": row["root_folder_id"], "deluge_error": deluge_error,
+            "komga_enabled": ctx.komga_enabled}
+
+
 async def remove(ctx: Context, request_id: int) -> None:
     """Retire de la liste uniquement : le torrent et les fichiers restent dans Deluge."""
     if not await ctx.db.delete_request(request_id):
         raise AppError("REQUEST_NOT_FOUND")
+
+
+async def clear_available(ctx: Context) -> int:
+    """« Retirer les terminées » : retire de la liste les demandes disponibles dans Komga."""
+    rows = await ctx.db.requests_by_status(AVAILABLE)
+    for row in rows:
+        await ctx.db.delete_request(row["id"])
+    return len(rows)

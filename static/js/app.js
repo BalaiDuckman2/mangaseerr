@@ -1,7 +1,7 @@
 import { api } from "./api.js";
-import { clear, h, toast } from "./ui.js";
+import { clear, h, pendingCount, toast } from "./ui.js";
 import { renderAuth } from "./views/auth.js";
-import { renderBrowse } from "./views/browse.js";
+import { lastBrowseHref, refreshBrowseStates, renderBrowse } from "./views/browse.js";
 import { renderRequests } from "./views/requests.js";
 import { renderSettings } from "./views/settings.js";
 import { renderSheet } from "./views/sheet.js";
@@ -10,15 +10,17 @@ const app = document.getElementById("app");
 const searchInput = document.getElementById("search-input");
 let current = null; // vue plein écran courante (pour arrêter son rafraîchissement)
 let lastBrowseRoute = { name: "discover" };
+let prevRoute = null; // route précédente, pour savoir d'où une fiche a été ouverte
+const BROWSE = new Set(["discover", "section", "search"]);
 
 function parse() {
   const raw = location.hash.replace(/^#/, "") || "/";
   const [path, qs] = raw.split("?");
   const params = new URLSearchParams(qs || "");
   const parts = path.split("/").filter(Boolean);
-  if (parts[0] === "series" && parts[1]) return { name: "series", id: parts[1] };
+  if (parts[0] === "series" && parts[1]) return { name: "series", id: parts[1], replace: params.get("replace") === "1" };
   if (parts[0] === "search") return { name: "search", q: params.get("q") || "" };
-  if (parts[0] === "requests") return { name: "requests" };
+  if (parts[0] === "requests") return { name: "requests", focus: Number(params.get("focus")) || null };
   if (parts[0] === "settings") return { name: "settings" };
   if (parts[0] === "al" && /^\d+$/.test(parts[1] || "")) return { name: "al", id: Number(parts[1]), title: params.get("t") || "" };
   const genre = params.get("genre") || null;
@@ -38,7 +40,7 @@ function setNav(name) {
 // ---- coquille persistante de navigation -------------------------------------
 // Ouvrir ou fermer une fiche ne reconstruit PAS la page : la grille, les rayons et
 // leur position de défilement restent en place ; seule la fiche change à droite.
-let shell = null; // { layout, pane, node, sheet, mobileY }
+let shell = null; // { layout, pane, node, sheet, sheetId, mobileY }
 const narrow = () => window.matchMedia("(max-width: 980px)").matches;
 
 function saveScroll(node) {
@@ -57,6 +59,12 @@ function restoreScroll(node) {
   requestAnimationFrame(apply); // …et une fois la mise en page stabilisée
 }
 
+function dropSheet() {
+  shell.sheet?.cleanup?.();
+  shell.sheet?.remove();
+  shell.sheet = null;
+}
+
 function showBrowse(browseRoute, withSheet) {
   const node = renderBrowse(browseRoute);
   if (!shell || !app.contains(shell.layout)) {
@@ -65,14 +73,15 @@ function showBrowse(browseRoute, withSheet) {
     clear(app, shell.layout);
   }
   const wasOpen = !!shell.sheet;
+  const closedId = shell.sheetId;
+  const focusWasInSheet = wasOpen && (shell.sheet.contains(document.activeElement) || document.activeElement === document.body);
   if (shell.node !== node) {
     saveScroll(shell.node);
     shell.pane.replaceChildren(node);
     shell.node = node;
     restoreScroll(node);
   }
-  shell.sheet?.remove();
-  shell.sheet = null;
+  dropSheet();
   shell.layout.classList.toggle("with-sheet", withSheet);
   // Sur mobile la fiche remplace la grille : on l'ouvre en haut, et on revient
   // à la position d'origine en la fermant.
@@ -83,12 +92,42 @@ function showBrowse(browseRoute, withSheet) {
       requestAnimationFrame(() => window.scrollTo(0, y));
     }
   }
+  // Fiche fermée au clavier : le focus revient sur l'affiche de la série.
+  if (!withSheet && focusWasInSheet && closedId) {
+    node.querySelector(`.poster[href="#/series/${closedId}"]`)?.focus({ preventScroll: true });
+  }
   return shell;
 }
 
-function openSheet(sheet) {
+function openSheet(sheet, id = null) {
   shell.sheet = sheet;
+  shell.sheetId = id;
   shell.layout.append(sheet);
+}
+
+// Fermer la fiche : si elle a été ouverte depuis la grille dans cette session, on
+// revient en arrière (« Précédent » ne la rouvre pas) ; sinon on remplace l'entrée.
+function closeSheet() {
+  const depth = history.state?.sheetDepth || 0;
+  if (depth > 0) history.go(-depth);
+  else location.replace(lastBrowseHref());
+}
+
+// Nombre d'entrées d'historique à remonter pour retrouver la grille depuis une fiche
+// (0 : fiche ouverte directement, depuis Demandes… → on remplacera l'entrée).
+function sheetDepthAfter(prev) {
+  if (!prev) return 0;
+  if (prev.name === "series") return prev.depth > 0 ? prev.depth + 1 : 0;
+  if (prev.name === "al") return prev.depth; // l'entrée #/al/… est remplacée par la fiche
+  return BROWSE.has(prev.name) ? 1 : 0;
+}
+
+function rememberSheetDepth(r) {
+  if (typeof history.state?.sheetDepth !== "number") { // sinon : entrée revisitée (Précédent / Suivant)
+    // le paramètre ?replace=1 ne sert qu'à l'ouverture : on le retire de l'adresse
+    history.replaceState({ ...(history.state || {}), sheetDepth: sheetDepthAfter(prevRoute) }, "", `#/series/${r.id}`);
+  }
+  r.depth = history.state.sheetDepth;
 }
 
 function route() {
@@ -100,29 +139,42 @@ function route() {
 
   if (r.name === "requests" || r.name === "settings") {
     saveScroll(shell?.node);
+    if (shell) dropSheet();
     shell = null;
-    const view = r.name === "requests" ? renderRequests() : renderSettings();
+    searchInput.value = "";
+    const view = r.name === "requests" ? renderRequests(r.focus) : renderSettings();
     current = view;
     clear(app, view);
     document.title = `${r.name === "requests" ? "Demandes" : "Réglages"} · Mangaseerr`;
     window.scrollTo(0, 0);
+    prevRoute = r;
     return;
   }
 
   if (r.name === "al") {
+    r.depth = sheetDepthAfter(prevRoute);
+    prevRoute = r;
     resolveAniList(r);
     return;
   }
   if (r.name !== "series") lastBrowseRoute = r;
-  if (r.name === "search") searchInput.value = r.q;
+  // la barre de recherche ne garde sa requête que tant qu'on est dans cette recherche
+  searchInput.value = lastBrowseRoute.name === "search" ? lastBrowseRoute.q : "";
   const browseRoute = r.name === "series" ? { ...lastBrowseRoute, id: r.id } : r;
   showBrowse(browseRoute, r.name === "series");
   if (r.name === "series") {
-    openSheet(renderSheet(r.id, () => route()));
-    document.title = "Fiche · Mangaseerr";
+    rememberSheetDepth(r);
+    document.title = "Mangaseerr";
+    openSheet(renderSheet(r.id, {
+      replace: r.replace,
+      onLoaded: (series) => {
+        if (parse().id === r.id) document.title = `${series.display_title} · Mangaseerr`;
+      },
+    }), r.id);
   } else {
     document.title = r.name === "search" ? `« ${r.q} » · Mangaseerr` : "Mangaseerr";
   }
+  prevRoute = r;
 }
 
 // Une affiche AniList sans fiche MangaDex connue : on la résout, puis on ouvre la fiche
@@ -147,20 +199,52 @@ document.getElementById("search-form").addEventListener("submit", (e) => {
   const q = searchInput.value.trim();
   if (q) location.hash = `#/search?q=${encodeURIComponent(q)}`;
 });
+
+// Lien de fermeture de la fiche : un vrai lien (accessible, ouvrable dans un onglet),
+// mais un clic simple revient en arrière plutôt que d'empiler une entrée.
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.("a.sheet-close");
+  if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  closeSheet();
+});
+
+const TEXT_INPUT = /^(text|search|url|email|number|password|)$/;
 document.addEventListener("keydown", (e) => {
-  if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
+  const el = document.activeElement;
+  const tag = el?.tagName;
+  if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(tag)) {
     e.preventDefault();
     searchInput.focus();
+    return;
+  }
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  // Dans un champ rempli, Échap le vide d'abord ; un second Échap ferme la fiche.
+  if ((tag === "INPUT" && TEXT_INPUT.test(el.type)) || tag === "TEXTAREA") {
+    if (el.value) {
+      e.preventDefault();
+      el.value = "";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+  }
+  if (tag === "SELECT") return;
+  if (shell?.sheet && parse().name === "series") {
+    e.preventDefault();
+    closeSheet();
   }
 });
 
 // ---- compteur de demandes et bandeau de statut ------------------------------
+// Le compteur compte ce qui demande encore de l'attention : en cours + en attente
+// (pas les demandes terminées, disponibles dans Komga).
 const countEl = document.getElementById("req-count");
-document.addEventListener("requests:count", (e) => { countEl.textContent = e.detail ? `· ${e.detail}` : ""; });
+function setCount(n) { countEl.textContent = n ? `· ${n}` : ""; }
+document.addEventListener("requests:count", (e) => setCount(e.detail));
+document.addEventListener("requests:changed", () => refreshCount());
 async function refreshCount() {
   try {
-    const d = await api("/requests");
-    countEl.textContent = d.active.length + d.waiting.length ? `· ${d.active.length + d.waiting.length}` : "";
+    setCount(pendingCount(await api("/requests")));
   } catch { /* le bandeau de statut signale déjà le problème */ }
 }
 
@@ -179,6 +263,14 @@ async function refreshStatus() {
     banner.classList.add("on");
   }
 }
+
+// Onglet de nouveau visible : les bandeaux d'état de la grille gardée en mémoire
+// sont rafraîchis (au plus une fois par minute), sans la reconstruire.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || document.body.classList.contains("locked")) return;
+  if (shell?.node && app.contains(shell.layout)) refreshBrowseStates(shell.node);
+  refreshCount();
+});
 
 // ---- démarrage : connexion d'abord ------------------------------------------
 let started = false;
@@ -211,6 +303,7 @@ async function boot() {
 function lock(setupRequired) {
   current?.cleanup?.();
   current = null;
+  if (shell) dropSheet();
   clearInterval(statusTimer);
   banner.classList.remove("on");
   document.body.classList.add("locked");
