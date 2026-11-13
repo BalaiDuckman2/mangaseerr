@@ -22,6 +22,9 @@ export async function api(path, { method = "GET", body } = {}) {
   try { data = await resp.json(); } catch { /* corps vide */ }
   if (!resp.ok) {
     const err = data?.error;
+    if (resp.status === 401 && err?.code === "AUTH_REQUIRED") {
+      document.dispatchEvent(new CustomEvent("auth:required"));
+    }
     throw new ApiError(err?.message || `Erreur ${resp.status}`, err?.code || "HTTP", resp.status);
   }
   return data;

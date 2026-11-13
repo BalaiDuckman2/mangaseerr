@@ -13,7 +13,9 @@ from ..http import RateLimiter
 
 log = logging.getLogger(__name__)
 
-CONTENT_RATINGS = ("safe", "suggestive", "erotica")  # jamais « pornographic »
+# Pas de contenu adulte : « erotica » et « pornographic » sont exclus partout.
+CONTENT_RATINGS = ("safe", "suggestive")
+ADULT_RATINGS = ("erotica", "pornographic")
 STATUS_FR = {"ongoing": "En cours", "completed": "Terminée", "hiatus": "En pause", "cancelled": "Annulée"}
 MAX_RETRY_WAIT = 5.0
 
@@ -121,7 +123,7 @@ class MangaDexClient:
         resp = await self._send(f"{self.base_url}/manga/{manga_id}", params)
         data = resp.json().get("data") or {}
         series = to_series(data)
-        if series.get("content_rating") == "pornographic":
+        if series.get("content_rating") in ADULT_RATINGS:
             raise AppError("SERIES_NOT_FOUND")
         return series
 

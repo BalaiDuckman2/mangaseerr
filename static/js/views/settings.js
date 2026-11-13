@@ -9,17 +9,47 @@ export function renderSettings() {
   const indexersBox = h("section", { class: "box" });
   const statusBox = h("section", { class: "box" });
   const configBox = h("section", { class: "box" });
+  const accountBox = h("section", { class: "box" });
   const page = h("div", { class: "page" },
     h("div", { class: "page-head" }, h("h1", { class: "disp" }, "Réglages")),
     h("div", { class: "settings-grid" },
       h("div", {}, rootsBox, indexersBox),
-      h("div", {}, statusBox)),
+      h("div", {}, statusBox, accountBox)),
     h("div", { class: "settings-config" }, configBox));
   drawRoots(rootsBox);
   drawIndexers(indexersBox);
   drawStatus(statusBox);
   drawConfig(configBox);
+  drawAccount(accountBox);
   return page;
+}
+
+async function drawAccount(box) {
+  let st = { username: "" };
+  try { st = await api("/auth/state"); } catch { /* affiché sans nom */ }
+  const current = h("input", { class: "field", type: "password", autocomplete: "current-password", required: true, "aria-label": "Mot de passe actuel", placeholder: "Mot de passe actuel" });
+  const next = h("input", { class: "field", type: "password", autocomplete: "new-password", required: true, minlength: "8", "aria-label": "Nouveau mot de passe", placeholder: "Nouveau mot de passe (8 caractères min.)" });
+  const save = h("button", { class: "btn", type: "submit" }, "Changer le mot de passe");
+  const form = h("form", { class: "account-form", onsubmit: (e) => {
+    e.preventDefault();
+    busy(save, async () => {
+      try {
+        await api("/auth/password", { method: "POST", body: { current: current.value, new: next.value } });
+        current.value = ""; next.value = "";
+        toast("Mot de passe changé. Les autres appareils sont déconnectés.", "ok");
+      } catch (err) { toast(err.message, "error"); }
+    });
+  } }, current, next, save);
+  const logout = h("button", { class: "btn ghost", type: "button" }, "Se déconnecter");
+  logout.addEventListener("click", () => busy(logout, async () => {
+    try { await api("/auth/logout", { method: "POST" }); } catch { /* déjà déconnecté */ }
+    document.dispatchEvent(new CustomEvent("auth:logout"));
+  }));
+  clear(box,
+    h("h2", { class: "disp" }, "Compte"),
+    h("p", { class: "page-note" }, `Connecté en tant que « ${st.username || "?"} ».`),
+    form,
+    h("div", { style: "margin-top:14px" }, logout));
 }
 
 async function drawRoots(box) {

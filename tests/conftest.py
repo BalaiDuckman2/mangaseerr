@@ -34,6 +34,14 @@ def make_settings(tmp_path, **overrides) -> Settings:
     return Settings(**base)
 
 
+USERNAME, PASSWORD = "raphael", "un-mot-de-passe"
+
+
+async def login(c):
+    r = await c.post("/api/auth/setup", json={"username": USERNAME, "password": PASSWORD})
+    assert r.status_code == 200, r.text
+
+
 @pytest.fixture
 def mock():
     with respx.mock(assert_all_called=False, assert_all_mocked=True) as m:
@@ -63,9 +71,10 @@ def settings(tmp_path):
 async def client(settings, mock):
     app = create_app(settings, start_tasks=False)
     async with LifespanManager(app):
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://app") as c:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://mangaseerr.test") as c:
             c.app = app
             c.ctx = app.state.ctx
+            await login(c)
             yield c
 
 
@@ -74,13 +83,15 @@ async def make_client(tmp_path, mock):
     """Pour les tests qui ont besoin d'une config différente."""
     opened = []
 
-    async def factory(**overrides):
+    async def factory(authenticate=True, **overrides):
         app = create_app(make_settings(tmp_path, **overrides), start_tasks=False)
         lm = LifespanManager(app)
         await lm.__aenter__()
-        c = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://app")
+        c = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://mangaseerr.test")
         c.app, c.ctx = app, app.state.ctx
         opened.append((lm, c))
+        if authenticate:
+            await login(c)
         return c
 
     yield factory

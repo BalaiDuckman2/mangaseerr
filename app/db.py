@@ -58,6 +58,22 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX requests_status ON requests(status);
     """,
+    # v2 : compte unique + sessions
+    """
+    CREATE TABLE users (
+      id            INTEGER PRIMARY KEY,
+      username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      password_hash TEXT NOT NULL,
+      created_at    TEXT NOT NULL,
+      updated_at    TEXT NOT NULL
+    );
+    CREATE TABLE sessions (
+      token_hash  TEXT PRIMARY KEY,
+      user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at  TEXT NOT NULL,
+      expires_at  TEXT NOT NULL
+    );
+    """,
 ]
 
 

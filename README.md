@@ -10,13 +10,28 @@ Mangaseerr est une application auto-hébergée dans l'esprit d'Overseerr/Radarr,
 
 Une série sans résultat fiable peut être mise **en attente** : sa recherche est relancée automatiquement chaque nuit.
 
-> ⚠️ **Pas d'authentification intégrée.** Mangaseerr est prévu pour le réseau local. Ne l'exposez **jamais** sur Internet sans un reverse proxy qui impose une authentification (Authelia, Authentik, basic auth Nginx/Traefik…). Quiconque y accède peut envoyer des torrents à votre Deluge.
+## Compte et sécurité
+
+- **Premier lancement :** l'interface demande de créer le compte unique (identifiant + mot de passe d'au moins 8 caractères). Il n'y a pas de deuxième compte, et pas d'inscription ensuite.
+- Le mot de passe est stocké haché (scrypt) dans `/data/mangaseerr.db`. La session est un cookie HttpOnly valable 30 jours.
+- Toutes les routes `/api` exigent une session, y compris les couvertures et la documentation de l'API. Seul `/healthz` reste ouvert, pour le HEALTHCHECK.
+- Après 10 échecs de connexion en 15 minutes depuis une même IP, les connexions sont bloquées temporairement.
+- Changer le mot de passe et se déconnecter : Réglages → Compte. Changer le mot de passe déconnecte les autres appareils.
+- **Mot de passe oublié :**
+
+  ```bash
+  docker exec -it mangaseerr python -m app.reset_password
+  ```
+
+- Les contenus adultes de MangaDex (`erotica`, `pornographic`) sont exclus de la découverte, de la recherche et des fiches.
+
+> ⚠️ Mangaseerr reste prévu pour le **réseau local**. Pour l'exposer sur Internet, passez par un reverse proxy en HTTPS (le cookie est alors marqué `Secure` automatiquement), idéalement avec une authentification en plus (Authelia, Authentik…).
 
 ## Fonctionnement en bref
 
 | Étape | Détail |
 |---|---|
-| Découverte | Grilles « Populaires » et « Récemment ajoutés » (cache 1 h), contenu pornographique exclu, couvertures servies par le backend (cache disque `/data/covers`) |
+| Découverte | Grilles « Populaires » et « Récemment ajoutés » (cache 1 h), contenu adulte exclu, couvertures servies par le backend (cache disque `/data/covers`) |
 | Langue | Un résultat est VF si son indexeur est listé dans `JACKETT_FRENCH_INDEXERS` **ou** si son titre contient VF / FR / French. « VOSTFR » n'est jamais considéré comme de la VF |
 | Score | Seeders (échelle logarithmique), bonus format (CBZ/CBR/PDF/EPUB) et pack, forte pénalité pour la vidéo |
 | Seuil de confiance | VF + pas de vidéo + (format **ou** pack) + seeders ≥ `AUTO_MIN_SEEDERS`. Utilisé par « Meilleur résultat » et par la relance nocturne |
@@ -27,7 +42,7 @@ Retirer une demande de la liste **ne supprime ni le torrent ni les fichiers** da
 
 ## Installation (stack Portainer)
 
-> Le plus simple : l'image publiée `balaiduckman2/mangaseerr:0.1.0` et la stack [`deploy/portainer-stack.yml`](deploy/portainer-stack.yml). La procédure pas à pas est dans [`deploy/DEPLOIEMENT.md`](deploy/DEPLOIEMENT.md). La suite de cette section décrit la construction depuis les sources.
+> Le plus simple : l'image publiée `balaiduckman2/mangaseerr:0.2.0` et la stack [`deploy/portainer-stack.yml`](deploy/portainer-stack.yml). La procédure pas à pas est dans [`deploy/DEPLOIEMENT.md`](deploy/DEPLOIEMENT.md). La suite de cette section décrit la construction depuis les sources.
 
 ### 1. Préparer les services existants
 

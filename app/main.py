@@ -13,8 +13,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__
+from . import __version__, auth
 from .api import router
+from .api_auth import router as auth_router
 from .clients.deluge import DelugeClient
 from .clients.jackett import JackettClient
 from .clients.komga import KomgaClient
@@ -84,7 +85,19 @@ def create_app(settings: Settings | None = None, *, start_tasks: bool = True) ->
             await ctx.http.aclose()
             await ctx.db.close()
 
-    app = FastAPI(title="Mangaseerr", version=__version__, lifespan=lifespan, docs_url="/api/docs", redoc_url=None)
+    app = FastAPI(title="Mangaseerr", version=__version__, lifespan=lifespan, docs_url="/api/docs",
+                  redoc_url=None, openapi_url="/api/openapi.json")
+
+    @app.middleware("http")
+    async def require_session(request: Request, call_next):
+        """Toute route /api exige une session, sauf /api/auth/*. Le HTML et les
+        fichiers statiques restent publics : ils n'exposent aucune donnée."""
+        path = request.url.path
+        if path.startswith("/api/") and not path.startswith("/api/auth/"):
+            user = await auth.session_user(request.app.state.ctx.db, request.cookies.get(auth.COOKIE_NAME))
+            if user is None:
+                return JSONResponse(AppError("AUTH_REQUIRED").to_dict(), status_code=401)
+        return await call_next(request)
 
     @app.exception_handler(AppError)
     async def app_error_handler(_: Request, exc: AppError):
@@ -102,6 +115,7 @@ def create_app(settings: Settings | None = None, *, start_tasks: bool = True) ->
         log.exception("Erreur non gérée")
         return JSONResponse(AppError("INTERNAL").to_dict(), status_code=500)
 
+    app.include_router(auth_router)
     app.include_router(router)
 
     @app.get("/healthz", include_in_schema=False)

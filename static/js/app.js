@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { clear, h } from "./ui.js";
+import { renderAuth } from "./views/auth.js";
 import { renderBrowse } from "./views/browse.js";
 import { renderRequests } from "./views/requests.js";
 import { renderSettings } from "./views/settings.js";
@@ -31,6 +32,7 @@ function setNav(name) {
 }
 
 function route() {
+  if (document.body.classList.contains("locked")) return;
   const r = parse();
   current?.cleanup?.();
   current = null;
@@ -97,8 +99,47 @@ async function refreshStatus() {
   }
 }
 
-window.addEventListener("hashchange", route);
-route();
-refreshStatus();
-refreshCount();
-setInterval(() => { if (document.visibilityState === "visible") refreshStatus(); }, 60_000);
+// ---- démarrage : connexion d'abord ------------------------------------------
+let started = false;
+let statusTimer = null;
+
+async function boot() {
+  let st;
+  try {
+    st = await api("/auth/state");
+  } catch (e) {
+    clear(app, h("main", { class: "auth-page" }, h("div", { class: "notice red" }, e.message)));
+    return;
+  }
+  if (!st.authenticated) {
+    lock(st.setup_required);
+    return;
+  }
+  document.body.classList.remove("locked");
+  if (!started) {
+    started = true;
+    window.addEventListener("hashchange", route);
+  }
+  route();
+  refreshStatus();
+  refreshCount();
+  clearInterval(statusTimer);
+  statusTimer = setInterval(() => { if (document.visibilityState === "visible") refreshStatus(); }, 60_000);
+}
+
+function lock(setupRequired) {
+  current?.cleanup?.();
+  current = null;
+  clearInterval(statusTimer);
+  banner.classList.remove("on");
+  document.body.classList.add("locked");
+  document.title = "Connexion · Mangaseerr";
+  clear(app, renderAuth(setupRequired, boot));
+}
+
+document.addEventListener("auth:required", () => {
+  if (!document.body.classList.contains("locked")) lock(false);
+});
+document.addEventListener("auth:logout", () => lock(false));
+
+boot();

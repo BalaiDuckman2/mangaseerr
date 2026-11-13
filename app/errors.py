@@ -41,6 +41,14 @@ MESSAGES: dict[str, tuple[int, str]] = {
     "KOMGA_NO_LIBRARY": (409, "Ce dossier racine n'est associé à aucune bibliothèque Komga. Associez-le dans Réglages."),
     "KOMGA_SERIES_NOT_FOUND": (404, "Série introuvable dans Komga après le scan. Vérifiez que Komga voit le même dossier que Deluge, puis « Scanner maintenant »."),
     "KOMGA_ERROR": (502, "Komga a renvoyé une erreur. Détails dans les logs de Mangaseerr."),
+    # Authentification
+    "AUTH_REQUIRED": (401, "Session expirée ou absente : reconnectez-vous."),
+    "AUTH_FAILED": (401, "Identifiant ou mot de passe incorrect."),
+    "AUTH_THROTTLED": (429, "Trop de tentatives de connexion. Réessayez dans quelques minutes."),
+    "AUTH_SETUP_DONE": (409, "Le compte existe déjà : connectez-vous."),
+    "AUTH_SETUP_REQUIRED": (409, "Aucun compte n'existe encore : créez-le d'abord."),
+    "PASSWORD_TOO_SHORT": (400, "Le mot de passe doit faire au moins 8 caractères."),
+    "USERNAME_INVALID": (400, "L'identifiant doit faire entre 2 et 64 caractères."),
     # Divers
     "VALIDATION": (400, "Requête invalide."),
     "INTERNAL": (500, "Erreur interne. Détails dans les logs de Mangaseerr."),

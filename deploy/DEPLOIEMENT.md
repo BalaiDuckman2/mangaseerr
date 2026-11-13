@@ -1,13 +1,13 @@
 # Déploiement de Mangaseerr sur le ZimaBoard
 
-Ce document s'adresse à **l'agent (Claude) qui tourne sur le NAS**, ou à toute personne qui déploie à la main. L'image est déjà publiée : `balaiduckman2/mangaseerr:0.1.0` (linux/amd64). Rien n'est à compiler sur le NAS.
+Ce document s'adresse à **l'agent (Claude) qui tourne sur le NAS**, ou à toute personne qui déploie à la main. L'image est déjà publiée : `balaiduckman2/mangaseerr:0.2.0` (linux/amd64). Rien n'est à compiler sur le NAS.
 
 ## Règles pour l'agent
 
 - **Ne jamais afficher un secret en clair** dans un message, un log ou une commande partagée : clé API Jackett, mot de passe Deluge, clé API Komga. Les lire depuis les fichiers de config, les reporter dans les variables de la stack Portainer, et ne montrer que les 4 premiers caractères pour confirmer.
 - **Ne rien modifier dans la config de Deluge, Jackett ou Komga sans demander à l'utilisateur**. Changer les montages d'un conteneur existant, c'est le recréer : demander d'abord, et expliquer l'impact (torrents en cours, chemins de bibliothèque Komga).
 - Conventions du homelab : configs dans `/DATA/AppData/<app>`, médias dans `/media/HDD-Storage/`. Les images custom tournent en `user: "0:0"`, sans PUID/PGID.
-- Accès LAN uniquement : **ne pas exposer** le port de Mangaseerr sur Internet. Mangaseerr n'a pas d'authentification.
+- Accès LAN uniquement : **ne pas exposer** le port de Mangaseerr sur Internet sans reverse proxy HTTPS. Mangaseerr a un compte protégé par mot de passe, mais il est prévu pour le LAN.
 
 ## Étape 1 — Relever l'existant
 
@@ -107,7 +107,7 @@ Si le port 8080 est déjà pris sur le NAS (`ss -ltn | grep :8080`), choisir un 
 docker logs mangaseerr --tail 30
 ```
 
-On attend `Mangaseerr 0.1.0 démarré`. Une variable manquante arrête le conteneur avec un message qui la nomme.
+On attend `Mangaseerr 0.2.0 démarré`. Une variable manquante arrête le conteneur avec un message qui la nomme.
 
 ```bash
 docker inspect mangaseerr --format '{{.State.Health.Status}}'
@@ -122,6 +122,8 @@ curl -s http://127.0.0.1:8080/api/status | python3 -m json.tool
 Chaque service doit être `"ok": true`. Sinon, le `message` dit quoi corriger.
 
 Puis, dans le navigateur (`http://<IP_NAS>:8080`) :
+
+- [ ] Au premier accès, l'écran **« Créer le compte »** s'affiche. C'est **l'utilisateur** qui choisit son identifiant et son mot de passe ; l'agent ne doit pas les créer à sa place.
 
 - [ ] Réglages → état des services : tout en vert.
 - [ ] Réglages → indexeurs Jackett : les indexeurs français sont en gras (déjà déclarés).

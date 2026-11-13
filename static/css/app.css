@@ -326,6 +326,32 @@ label.lbl { display: block; font-size: var(--fs-meta); color: var(--ink-2); marg
 .chip { font-size: var(--fs-meta); padding: 3px 8px; border: 1px solid var(--line); border-radius: 2px; }
 .chip.fr { border-color: var(--ink); font-weight: 700; }
 
+/* ---- connexion ------------------------------------------------------------- */
+body.locked .nav, body.locked .search { display: none; }
+.auth-page { min-height: calc(100vh - var(--header-h)); display: grid; place-items: center; padding: 32px 16px; }
+.auth-card {
+  position: relative; width: min(400px, 100%); background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 28px 28px 68px; display: grid; gap: 6px; overflow: hidden;
+}
+.auth-card::after {
+  content: "Demandes de manga VF"; position: absolute; left: 0; right: 0; bottom: 0; height: 40px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--obi-yellow); color: var(--on-yellow);
+  font-family: var(--display); font-stretch: 62%; font-weight: 900; font-size: 17px; text-transform: uppercase; letter-spacing: .02em;
+  animation: obi-in 420ms cubic-bezier(.16, 1, .3, 1) both;
+}
+.auth-brand { display: none; }
+.auth-card h1 { font-size: var(--fs-title); margin-bottom: 6px; }
+.auth-card .lbl { margin-top: 10px; }
+.auth-card .btn { margin-top: 16px; width: 100%; }
+.auth-lead { margin-bottom: 4px; }
+.auth-error { color: var(--danger-ink); font-size: 14px; min-height: 1em; margin-top: 6px; }
+.auth-help { margin-top: 12px; }
+.auth-help code { display: block; margin-top: 4px; padding: 6px 8px; background: var(--sunk); border-radius: 2px;
+  font-size: 12px; color: var(--ink); overflow-x: auto; white-space: nowrap; }
+.account-form { display: grid; gap: 8px; }
+.account-form .btn { justify-self: start; }
+
 /* ---- toasts --------------------------------------------------------------- */
 .toasts { position: fixed; right: 20px; bottom: 20px; z-index: 50; display: grid; gap: 8px; max-width: min(440px, calc(100vw - 32px)); }
 .toast { padding: 12px 14px; border-radius: var(--radius); background: var(--chrome); color: var(--chrome-ink); font-size: 14px;

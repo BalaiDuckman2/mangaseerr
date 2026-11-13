@@ -215,7 +215,9 @@ async def test_discover_marks_states(client, mock, komga):
     item = r.json()["items"][0]
     assert item["state"] == "in_komga" and item["komga_url"] == f"{fakes.KOMGA_PUBLIC}/series/ks1"
     params = dict(mock.calls[0].request.url.params.multi_items())
-    assert "pornographic" not in str(mock.calls[0].request.url)
+    url = str(mock.calls[0].request.url)
+    assert "pornographic" not in url and "erotica" not in url
+    assert mock.calls[0].request.url.params.get_list("contentRating[]") == ["safe", "suggestive"]
     assert params["order[followedCount]"] == "desc"
 
 
