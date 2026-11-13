@@ -142,6 +142,14 @@ class AniListClient:
             raise AppError("SERIES_NOT_FOUND")
         return to_item(data["Media"])
 
+    async def non_adult_ids(self, ids: list[int]) -> set[int]:
+        """Parmi ces identifiants AniList, ceux qui ne sont PAS du contenu adulte."""
+        if not ids:
+            return set()
+        query = ("query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: MANGA, isAdult: false) { id } } }")
+        data = await self._query(query, {"ids": ids[:50]})
+        return {m["id"] for m in (data.get("Page") or {}).get("media") or []}
+
     async def cover(self, file_name: str) -> bytes:
         try:
             resp = await self.http.get(f"{COVER_PREFIX}large/{file_name}")

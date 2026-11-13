@@ -5,6 +5,7 @@ qu'un token aléatoire qui pointe vers le résultat gardé en mémoire ~30 min.
 """
 from __future__ import annotations
 
+import asyncio
 import secrets
 from dataclasses import dataclass
 
@@ -44,14 +45,39 @@ def default_query(series: dict) -> str:
 
 
 def match_terms(series: dict) -> dict:
-    """Titres et auteurs servant à reconnaître la série dans les noms de release."""
-    titles = [series.get("title_fr"), series.get("title"), *series.get("alt_titles", [])]
+    """Titres, auteurs et requêtes servant à trouver et reconnaître la série."""
+    canonical = [series.get("title_fr"), series.get("title_en"), series.get("title")]
+    titles = [series.get("title_fr"), series.get("title_en"), series.get("title"), *series.get("alt_titles", [])]
     seen, out = set(), []
     for t in titles:
         if t and t.lower() not in seen:
             seen.add(t.lower())
             out.append(t)
-    return {"titles": out, "authors": series.get("authors", [])}
+    return {
+        "titles": matching.prune_franchise(out, canonical),
+        "authors": series.get("authors", []),
+        "queries": matching.query_candidates(series.get("title_fr"), series.get("title_en"), series.get("title")),
+    }
+
+
+async def multi_search(ctx: Context, queries: list[str]) -> list[TorrentResult]:
+    """Lance les requêtes en parallèle et fusionne les résultats sans doublons.
+    Échoue seulement si toutes les requêtes échouent."""
+    outcomes = await asyncio.gather(*(ctx.jackett.search(q) for q in queries), return_exceptions=True)
+    merged: dict[str, TorrentResult] = {}
+    errors = []
+    for q, res in zip(queries, outcomes):
+        if isinstance(res, BaseException):
+            if not isinstance(res, AppError):
+                raise res
+            errors.append(res)
+            continue
+        for r in res:
+            key = r.infohash or r.link or r.magnet or f"{r.indexer_id}:{r.title}"
+            merged.setdefault(key, r)
+    if errors and len(errors) == len(queries):
+        raise errors[0]
+    return list(merged.values())
 
 
 def public_item(stored: StoredResult) -> dict:
@@ -74,9 +100,11 @@ def public_item(stored: StoredResult) -> dict:
 
 async def search(ctx: Context, mangadex_id: str, query: str | None = None, all_languages: bool = False) -> dict:
     series = await catalog.get_series_raw(ctx, mangadex_id)
-    q = (query or "").strip() or default_query(series)
     terms = match_terms(series)
-    ranked = analyze_all(ctx, await ctx.jackett.search(q), terms["titles"], terms["authors"])
+    custom = (query or "").strip()
+    queries = [custom] if custom else (terms["queries"] or [default_query(series)])
+    q = queries[0]
+    ranked = analyze_all(ctx, await multi_search(ctx, queries), terms["titles"], terms["authors"])
     best, best_reason = scoring.choose_best(ranked)
 
     search_id = secrets.token_urlsafe(8)
@@ -94,6 +122,7 @@ async def search(ctx: Context, mangadex_id: str, query: str | None = None, all_l
     visible = [s for s in stored if all_languages or (s.analysis.vf and s.analysis.match != matching.NONE)]
     return {
         "query": q,
+        "queries": queries,
         "total": len(stored),
         "hidden": len(stored) - len(visible),
         "results": [public_item(s) for s in visible],

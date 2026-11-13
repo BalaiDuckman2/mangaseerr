@@ -1,6 +1,6 @@
 # Déploiement de Mangaseerr sur le ZimaBoard
 
-Ce document s'adresse à **l'agent (Claude) qui tourne sur le NAS**, ou à toute personne qui déploie à la main. L'image est déjà publiée : `balaiduckman2/mangaseerr:0.3.0` (linux/amd64). Rien n'est à compiler sur le NAS.
+Ce document s'adresse à **l'agent (Claude) qui tourne sur le NAS**, ou à toute personne qui déploie à la main. L'image est déjà publiée : `balaiduckman2/mangaseerr:0.3.1` (linux/amd64). Rien n'est à compiler sur le NAS.
 
 ## Règles pour l'agent
 
@@ -107,7 +107,7 @@ Si le port 8080 est déjà pris sur le NAS (`ss -ltn | grep :8080`), choisir un 
 docker logs mangaseerr --tail 30
 ```
 
-On attend `Mangaseerr 0.3.0 démarré`. Une variable manquante arrête le conteneur avec un message qui la nomme.
+On attend `Mangaseerr 0.3.1 démarré`. Une variable manquante arrête le conteneur avec un message qui la nomme.
 
 ```bash
 docker inspect mangaseerr --format '{{.State.Health.Status}}'

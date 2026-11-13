@@ -29,11 +29,11 @@ class Context:
     anilist: AniListClient
     # caches
     anilist_cache: TTLCache = field(default_factory=lambda: TTLCache(3600))
-    discover_cache: TTLCache = field(default_factory=lambda: TTLCache(3600))
     series_cache: TTLCache = field(default_factory=lambda: TTLCache(3600))
     search_cache: TTLCache = field(default_factory=lambda: TTLCache(600))
     results: TTLCache = field(default_factory=lambda: TTLCache(1800, maxsize=10_000))
     komga_index: TTLCache = field(default_factory=lambda: TTLCache(600))
+    adult_cache: TTLCache = field(default_factory=lambda: TTLCache(86400, maxsize=20_000))  # anilist_id -> non adulte ?
     live_cache: TTLCache = field(default_factory=lambda: TTLCache(20))
     login_failures: TTLCache = field(default_factory=lambda: TTLCache(900))  # par IP, 15 min
     # un verrou par série : envoi manuel, relance et mise en attente ne se croisent pas

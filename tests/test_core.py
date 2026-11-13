@@ -183,6 +183,34 @@ def analyze_match(title, seeders):
                            match=matching.match_level(title, *AKIRA))
 
 
+def test_query_candidates():
+    assert matching.query_candidates(None, "JoJo's Bizarre Adventure: Part 7 – Steel Ball Run",
+                                     "JoJo no Kimyou na Bouken: Part 7 - Steel Ball Run") == [
+        "JoJo's Bizarre Adventure Part 7 Steel Ball Run", "Steel Ball Run",
+        "JoJo no Kimyou na Bouken Part 7 Steel Ball Run"]
+    assert matching.query_candidates("L'Attaque des Titans", "Attack on Titan", "Shingeki no Kyojin") == [
+        "L'Attaque des Titans", "Attack on Titan", "Shingeki no Kyojin"]
+    assert matching.query_candidates(None, None, "Berserk") == ["Berserk"]
+    assert matching.query_candidates(None, None, "Re:Zero") == ["Re Zero"]  # « Zero » trop court pour un sous-titre
+
+
+def test_prune_franchise():
+    canon = ["JoJo no Kimyou na Bouken: Part 7 - Steel Ball Run"]
+    titles = ["JoJo no Kimyou na Bouken", "JoJo no Kimyou na Bouken: Steel Ball Run", canon[0]]
+    assert matching.prune_franchise(titles, canon) == titles[1:]
+    assert matching.prune_franchise(["One Piece"], ["One Piece"]) == ["One Piece"]
+
+
+@pytest.mark.parametrize("release,expected", [
+    ("JoJo's Bizarre Adventure - Part 7 Steel Ball Run Integrale T01-24 [FR][CBZ]", "start"),
+    ("JoJo.no.Kimyou.na.Bouken.Part.3.Stardust.Crusaders.FR", "none"),
+])
+def test_match_sbr(release, expected):
+    canon = ["JoJo no Kimyou na Bouken: Part 7 - Steel Ball Run", "JoJo's Bizarre Adventure: Part 7 – Steel Ball Run"]
+    titles = matching.prune_franchise(["JoJo no Kimyou na Bouken", *canon], canon)
+    assert matching.match_level(release, titles) == expected
+
+
 # ---- chemins ---------------------------------------------------------------------
 
 @pytest.mark.parametrize("title,expected", [

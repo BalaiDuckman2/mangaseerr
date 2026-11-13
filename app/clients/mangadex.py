@@ -14,8 +14,11 @@ from ..http import RateLimiter
 log = logging.getLogger(__name__)
 
 # Pas de contenu adulte : « erotica » et « pornographic » sont exclus partout.
-CONTENT_RATINGS = ("safe", "suggestive")
-ADULT_RATINGS = ("erotica", "pornographic")
+# « pornographic » n'est jamais demandé. « erotica » est demandé, car MangaDex y range
+# aussi des seinen grand public (Berserk…) : le service catalog ne le garde que si
+# AniList confirme que la série n'est pas adulte (voir services/catalog.py).
+CONTENT_RATINGS = ("safe", "suggestive", "erotica")
+NEEDS_CHECK = "erotica"
 STATUS_FR = {"ongoing": "En cours", "completed": "Terminée", "hiatus": "En pause", "cancelled": "Annulée"}
 MAX_RETRY_WAIT = 5.0
 
@@ -39,6 +42,8 @@ def to_series(data: dict) -> dict:
     # Titres utiles pour reconnaître les noms de release (FR, EN, romaji)
     alt_titles = [v for entry in attrs.get("altTitles") or [] for lang, v in entry.items()
                   if lang in ("fr", "en", "ja-ro") and v]
+    title_en = (attrs.get("title") or {}).get("en") or next(
+        (v for entry in attrs.get("altTitles") or [] for lang, v in entry.items() if lang == "en" and v), None)
     status = attrs.get("status")
     return {
         "id": data.get("id"),
@@ -55,6 +60,7 @@ def to_series(data: dict) -> dict:
         "content_rating": attrs.get("contentRating"),
         "anilist_id": _int_or_none((attrs.get("links") or {}).get("al")),
         "alt_titles": alt_titles[:30],
+        "title_en": title_en,
         "authors": authors,
     }
 
@@ -119,18 +125,6 @@ class MangaDexClient:
             "limit": payload.get("limit", 0),
         }
 
-    async def popular(self, limit: int = 24, offset: int = 0) -> dict:
-        params = self._base_params(limit, offset) + [("order[followedCount]", "desc")]
-        return await self._list(params)
-
-    async def recent(self, limit: int = 24, offset: int = 0) -> dict:
-        # hasAvailableChapters écarte les fiches vides créées en masse.
-        params = self._base_params(limit, offset) + [
-            ("order[createdAt]", "desc"),
-            ("hasAvailableChapters", "true"),
-        ]
-        return await self._list(params)
-
     async def search(self, query: str, limit: int = 30, offset: int = 0) -> dict:
         params = self._base_params(limit, offset) + [("title", query), ("order[relevance]", "desc")]
         return await self._list(params)
@@ -158,7 +152,7 @@ class MangaDexClient:
         resp = await self._send(f"{self.base_url}/manga/{manga_id}", params)
         data = resp.json().get("data") or {}
         series = to_series(data)
-        if series.get("content_rating") in ADULT_RATINGS:
+        if series.get("content_rating") not in CONTENT_RATINGS:
             raise AppError("SERIES_NOT_FOUND")
         return series
 

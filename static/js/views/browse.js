@@ -1,9 +1,13 @@
 import { api } from "../api.js";
-import { clear, h, poster, skeletonGrid } from "../ui.js";
+import { STATE, clear, h, poster, skeletonGrid } from "../ui.js";
 
 // Le panneau de navigation (découverte / recherche) est conservé quand on ouvre une
 // fiche : la grille ne se recharge pas et reste à gauche, la fiche s'ouvre à droite.
-let cached = { key: null, node: null, href: "#/" };
+// Plusieurs vues gardées en mémoire (découverte, rayon, recherche) : revenir en
+// arrière retrouve la même page, avec ses rayons et sa position de défilement.
+const views = new Map(); // href -> node
+const MAX_VIEWS = 6;
+let lastHref = "#/";
 let metaPromise = null;
 
 function routeHref(route) {
@@ -15,22 +19,46 @@ function routeHref(route) {
 
 export function renderBrowse(route) {
   const href = routeHref(route);
-  if (cached.href !== href || !cached.node) {
-    cached = { key: href, node: h("div", {}), href };
-    if (route.name === "search") loadSearch(cached.node, route.q);
-    else if (route.name === "section") loadSection(cached.node, route.key, route.genre);
-    else loadDiscover(cached.node, route.genre);
+  let node = views.get(href);
+  if (!node) {
+    node = h("div", {});
+    if (route.name === "search") loadSearch(node, route.q);
+    else if (route.name === "section") loadSection(node, route.key, route.genre);
+    else loadDiscover(node, route.genre);
+    views.set(href, node);
+    while (views.size > MAX_VIEWS) views.delete(views.keys().next().value);
+  } else {
+    views.delete(href);
+    views.set(href, node); // le plus récent en dernier
   }
-  markCurrent(cached.node, route.id);
-  return cached.node;
+  lastHref = href;
+  markCurrent(node, route.id);
+  return node;
 }
 
 export function lastBrowseHref() {
-  return cached.href || "#/";
+  return lastHref;
 }
 
+// Oublie les vues gardées en mémoire (après un retrait de demande, par exemple).
 export function invalidateBrowse() {
-  cached = { key: null, node: null, href: cached.href };
+  views.clear();
+}
+
+// Met à jour le bandeau d'une série partout où son affiche apparaît, sans recharger.
+export function markSeries(series, stateKey) {
+  const st = STATE[stateKey];
+  for (const node of views.values()) {
+    node.querySelectorAll(".poster").forEach((a) => {
+      const same = a.getAttribute("href") === `#/series/${series.id}`
+        || (series.anilist_id && a.dataset.al === String(series.anilist_id));
+      if (!same) return;
+      a.setAttribute("href", `#/series/${series.id}`);
+      const c = a.querySelector(".cover");
+      c.querySelector(".obi")?.remove();
+      if (st) c.append(h("div", { class: `obi ${st.color}` }, st.label));
+    });
+  }
 }
 
 function markCurrent(node, id) {

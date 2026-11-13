@@ -196,7 +196,6 @@ p { margin: 0; }
   overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding-bottom: 10px;
 }
 .rail > * { scroll-snap-align: start; min-width: 0; }
-.with-sheet .rail { grid-auto-columns: 128px; }
 .back { display: inline-block; font-size: 14px; font-weight: 600; text-decoration: none; color: var(--ink-2); margin-bottom: 10px; }
 .back:hover { color: var(--ink); }
 .page-title { font-size: var(--fs-title); margin-bottom: 14px; }
@@ -400,7 +399,7 @@ body.locked .nav, body.locked .search { display: none; }
   .pane, .page, .sheet { padding-left: 16px; padding-right: 16px; }
   .status-banner { padding: 10px 16px; }
   .grid, .with-sheet .grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 18px 12px; }
-  .rail, .with-sheet .rail { grid-auto-columns: 112px; gap: 12px; }
+  .rail { grid-auto-columns: 112px; gap: 12px; }
   .sheet-head { grid-template-columns: 92px minmax(0, 1fr); gap: 14px; }
   .result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
   .result .c-main { flex: 1 0 100%; }

@@ -23,7 +23,7 @@ Une série sans résultat fiable peut être mise **en attente** : sa recherche e
   docker exec -it mangaseerr python -m app.reset_password
   ```
 
-- Les contenus adultes de MangaDex (`erotica`, `pornographic`) sont exclus de la découverte, de la recherche et des fiches.
+- Contenu adulte exclu partout. `pornographic` n'est jamais demandé à MangaDex. MangaDex range aussi en `erotica` des seinen grand public (Berserk…) : un titre `erotica` n'est gardé que si AniList confirme qu'il n'est pas adulte (`isAdult: false`).
 
 > ⚠️ Mangaseerr reste prévu pour le **réseau local**. Pour l'exposer sur Internet, passez par un reverse proxy en HTTPS (le cookie est alors marqué `Secure` automatiquement), idéalement avec une authentification en plus (Authelia, Authentik…).
 
@@ -32,6 +32,7 @@ Une série sans résultat fiable peut être mise **en attente** : sa recherche e
 | Étape | Détail |
 |---|---|
 | Découverte | Rayons AniList (Tendances, Populaires, Mieux notés, Séries terminées, En cours) filtrables par genre, manga japonais uniquement, contenu adulte exclu (cache 1 h) ; un clic ouvre la fiche MangaDex correspondante ; recherche sur MangaDex (titres FR), couvertures servies par le backend (cache disque `/data/covers`) |
+| Recherche | Jusqu'à 3 requêtes Jackett en parallèle (titre FR, titre anglais, sous-titre distinctif, titre principal), résultats fusionnés : « JoJo no Kimyou na Bouken: Part 7 - Steel Ball Run » trouve « JoJo's Bizarre Adventure - Part 7 Steel Ball Run » |
 | Langue | Un résultat est VF si son indexeur est listé dans `JACKETT_FRENCH_INDEXERS` **ou** si son titre contient VF / FR / French. « VOSTFR » n'est jamais considéré comme de la VF |
 | Score | Seeders (échelle logarithmique), bonus format (CBZ/CBR/PDF/EPUB) et pack, forte pénalité pour la vidéo |
 | Bonne série | Le nom de release doit **commencer** par un titre de la série (FR, principal, alternatif), suivi d'un repère (tome, intégrale, FR, CBZ…) ou de l'auteur : « Akira » n'envoie jamais « Dragon Ball … Akira Toriyama » |
@@ -43,7 +44,7 @@ Retirer une demande de la liste **ne supprime ni le torrent ni les fichiers** da
 
 ## Installation (stack Portainer)
 
-> Le plus simple : l'image publiée `balaiduckman2/mangaseerr:0.3.0` et la stack [`deploy/portainer-stack.yml`](deploy/portainer-stack.yml). La procédure pas à pas est dans [`deploy/DEPLOIEMENT.md`](deploy/DEPLOIEMENT.md). La suite de cette section décrit la construction depuis les sources.
+> Le plus simple : l'image publiée `balaiduckman2/mangaseerr:0.3.1` et la stack [`deploy/portainer-stack.yml`](deploy/portainer-stack.yml). La procédure pas à pas est dans [`deploy/DEPLOIEMENT.md`](deploy/DEPLOIEMENT.md). La suite de cette section décrit la construction depuis les sources.
 
 ### 1. Préparer les services existants
 

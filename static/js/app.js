@@ -35,6 +35,62 @@ function setNav(name) {
   });
 }
 
+// ---- coquille persistante de navigation -------------------------------------
+// Ouvrir ou fermer une fiche ne reconstruit PAS la page : la grille, les rayons et
+// leur position de défilement restent en place ; seule la fiche change à droite.
+let shell = null; // { layout, pane, node, sheet, mobileY }
+const narrow = () => window.matchMedia("(max-width: 980px)").matches;
+
+function saveScroll(node) {
+  if (!node) return;
+  node._scroll = { y: window.scrollY, rails: [...node.querySelectorAll(".rail")].map((r) => r.scrollLeft) };
+}
+
+function restoreScroll(node) {
+  const s = node?._scroll;
+  if (!s) { window.scrollTo(0, 0); return; }
+  const apply = () => {
+    node.querySelectorAll(".rail").forEach((r, i) => { r.scrollLeft = s.rails[i] || 0; });
+    window.scrollTo(0, s.y);
+  };
+  apply(); // le nœud est déjà dans le DOM : appliquer tout de suite…
+  requestAnimationFrame(apply); // …et une fois la mise en page stabilisée
+}
+
+function showBrowse(browseRoute, withSheet) {
+  const node = renderBrowse(browseRoute);
+  if (!shell || !app.contains(shell.layout)) {
+    shell = { layout: h("div", { class: "layout" }), pane: h("main", { class: "pane" }), node: null, sheet: null };
+    shell.layout.append(shell.pane);
+    clear(app, shell.layout);
+  }
+  const wasOpen = !!shell.sheet;
+  if (shell.node !== node) {
+    saveScroll(shell.node);
+    shell.pane.replaceChildren(node);
+    shell.node = node;
+    restoreScroll(node);
+  }
+  shell.sheet?.remove();
+  shell.sheet = null;
+  shell.layout.classList.toggle("with-sheet", withSheet);
+  // Sur mobile la fiche remplace la grille : on l'ouvre en haut, et on revient
+  // à la position d'origine en la fermant.
+  if (narrow()) {
+    if (withSheet && !wasOpen) { shell.mobileY = window.scrollY; window.scrollTo(0, 0); }
+    if (!withSheet && wasOpen && shell.mobileY != null) {
+      const y = shell.mobileY; shell.mobileY = null;
+      requestAnimationFrame(() => window.scrollTo(0, y));
+    }
+  }
+  return shell;
+}
+
+function openSheet(sheet) {
+  shell.sheet = sheet;
+  shell.layout.append(sheet);
+}
+
 function route() {
   if (document.body.classList.contains("locked")) return;
   const r = parse();
@@ -43,6 +99,8 @@ function route() {
   setNav(r.name);
 
   if (r.name === "requests" || r.name === "settings") {
+    saveScroll(shell?.node);
+    shell = null;
     const view = r.name === "requests" ? renderRequests() : renderSettings();
     current = view;
     clear(app, view);
@@ -58,26 +116,25 @@ function route() {
   if (r.name !== "series") lastBrowseRoute = r;
   if (r.name === "search") searchInput.value = r.q;
   const browseRoute = r.name === "series" ? { ...lastBrowseRoute, id: r.id } : r;
-  const pane = h("main", { class: "pane" }, renderBrowse(browseRoute));
-  const layout = h("div", { class: `layout${r.name === "series" ? " with-sheet" : ""}` }, pane);
+  showBrowse(browseRoute, r.name === "series");
   if (r.name === "series") {
-    layout.append(renderSheet(r.id, () => route()));
+    openSheet(renderSheet(r.id, () => route()));
     document.title = "Fiche · Mangaseerr";
   } else {
     document.title = r.name === "search" ? `« ${r.q} » · Mangaseerr` : "Mangaseerr";
   }
-  clear(app, layout);
 }
 
 // Une affiche AniList sans fiche MangaDex connue : on la résout, puis on ouvre la fiche
 // (ou, à défaut, la recherche par titre). replace() évite une entrée d'historique inutile.
 async function resolveAniList(r) {
-  const pane = h("main", { class: "pane" }, renderBrowse(lastBrowseRoute));
-  const sheet = h("aside", { class: "sheet", "aria-busy": "true" }, h("div", { class: "skel", style: "height:180px" }),
-    h("p", { class: "meta", style: "margin-top:12px" }, "Recherche de la fiche MangaDex…"));
-  clear(app, h("div", { class: "layout with-sheet" }, pane, sheet));
+  showBrowse(lastBrowseRoute, true);
+  openSheet(h("aside", { class: "sheet", "aria-busy": "true" }, h("div", { class: "skel", style: "height:180px" }),
+    h("p", { class: "meta", style: "margin-top:12px" }, "Recherche de la fiche MangaDex…")));
   try {
     const { mangadex_id } = await api(`/anilist/${r.id}/resolve`);
+    // l'affiche pointe désormais directement vers la fiche
+    shell?.node?.querySelectorAll(`.poster[data-al="${r.id}"]`).forEach((a) => a.setAttribute("href", `#/series/${mangadex_id}`));
     if (parse().name === "al") location.replace(`#/series/${mangadex_id}`);
   } catch (e) {
     toast(e.message, e.code === "NOT_ON_MANGADEX" ? "info" : "error");

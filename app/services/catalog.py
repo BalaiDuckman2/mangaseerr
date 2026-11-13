@@ -1,11 +1,15 @@
 """Découverte, recherche et fiche série (MangaDex + état local + Komga)."""
 from __future__ import annotations
 
+import logging
+
 from ..context import Context
 from ..db import AVAILABLE, COMPLETED, DOWNLOADING, SCANNING, SENT, WAITING
+from ..clients.mangadex import NEEDS_CHECK
 from ..errors import AppError
 from . import komga_index
 
+log = logging.getLogger(__name__)
 PAGE_SIZE = 24
 
 STATE_BY_STATUS = {
@@ -74,14 +78,24 @@ async def annotate(ctx: Context, items: list[dict]) -> list[dict]:
     return out
 
 
-async def discover(ctx: Context, kind: str, offset: int = 0) -> dict:
-    key = (kind, offset)
-    page = ctx.discover_cache.get(key)
-    if page is None:
-        fetch = ctx.mangadex.popular if kind == "popular" else ctx.mangadex.recent
-        page = await fetch(limit=PAGE_SIZE, offset=offset)
-        ctx.discover_cache.set(key, page)
-    return {**page, "items": await annotate(ctx, page["items"])}
+async def drop_adult(ctx: Context, items: list[dict]) -> list[dict]:
+    """Retire le contenu adulte. MangaDex range en « erotica » à la fois des titres
+    adultes et des seinen grand public (Berserk…) : on garde un titre « erotica »
+    seulement si sa fiche AniList existe et n'est pas marquée adulte. En cas de doute
+    (pas de lien AniList, AniList injoignable), le titre est écarté."""
+    to_check = [s["anilist_id"] for s in items if s.get("content_rating") == NEEDS_CHECK and s.get("anilist_id")]
+    unknown = [i for i in to_check if ctx.adult_cache.get(i) is None]
+    if unknown:
+        try:
+            allowed = await ctx.anilist.non_adult_ids(unknown)
+        except AppError as exc:
+            log.warning("Vérification AniList du contenu adulte impossible : %s", exc.code)
+            allowed = None
+        if allowed is not None:
+            for i in unknown:
+                ctx.adult_cache.set(i, i in allowed)
+    ok = {i for i in to_check if ctx.adult_cache.get(i)}
+    return [s for s in items if s.get("content_rating") != NEEDS_CHECK or s.get("anilist_id") in ok]
 
 
 async def search(ctx: Context, query: str, offset: int = 0) -> dict:
@@ -89,6 +103,7 @@ async def search(ctx: Context, query: str, offset: int = 0) -> dict:
     page = ctx.search_cache.get(key)
     if page is None:
         page = await ctx.mangadex.search(query.strip(), limit=PAGE_SIZE, offset=offset)
+        page = {**page, "items": await drop_adult(ctx, page["items"])}
         ctx.search_cache.set(key, page)
     return {**page, "items": await annotate(ctx, page["items"])}
 
@@ -97,6 +112,8 @@ async def get_series_raw(ctx: Context, series_id: str) -> dict:
     series = ctx.series_cache.get(series_id)
     if series is None:
         series = await ctx.mangadex.get_manga(series_id)
+        if not await drop_adult(ctx, [series]):
+            raise AppError("ADULT_CONTENT")
         ctx.series_cache.set(series_id, series)
     return series
 

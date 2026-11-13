@@ -28,9 +28,55 @@ _FOLLOW_OK = re.compile(
     r"edition|ed|editions|deluxe|perfect|ultimate|kanzenban|collector|"
     r"couleur|couleurs|color|colour|colored|original|originale|"
     r"digital|numerique|hd|hq|scan|scans|webrip|"
-    r"part|partie|saison|season|arc|"
     r"the|manga|mangas|bd|l|le|la|les|by|par|de|du|des|et|and)$"
 )
+
+
+_SUBTITLE_SPLIT = re.compile(r"\s*(?::|–|—|\s-\s)\s*")
+_QUERY_PUNCT = re.compile(r"[:–—!?¿¡\"“”«»()\[\]]|\s-\s")
+
+
+def clean_query(title: str) -> str:
+    """Requête Jackett lisible par les trackers : sans « : », tirets longs, guillemets."""
+    return " ".join(_QUERY_PUNCT.sub(" ", title or "").split())
+
+
+def query_candidates(title_fr: str | None, title_en: str | None, title_main: str | None, limit: int = 3) -> list[str]:
+    """Requêtes à lancer, par ordre de priorité.
+
+    Les trackers français nomment les releases avec le titre FR ou anglais, rarement
+    le romaji complet (« JoJo no Kimyou na Bouken: Part 7 - Steel Ball Run » ne trouve
+    rien ; « JoJo's Bizarre Adventure Part 7 Steel Ball Run » ou « Steel Ball Run », si).
+    """
+    cands: list[str | None] = [title_fr, title_en]
+    for t in (title_main, title_en):  # sous-titre distinctif
+        parts = [p for p in _SUBTITLE_SPLIT.split(t or "") if p.strip()]
+        if len(parts) > 1:
+            last = parts[-1].strip()
+            if len(last.split()) >= 2 and len(last) >= 8 and not re.match(r"(?i)^(part|vol|tome|season)\b", last):
+                cands.append(last)
+    cands.append(title_main)
+    out, seen = [], set()
+    for c in cands:
+        q = clean_query(c or "")
+        key = normalize(q)
+        if q and key not in seen:
+            seen.add(key)
+            out.append(q)
+    return out[:limit]
+
+
+def prune_franchise(titles: list[str], canonical: list[str | None]) -> list[str]:
+    """Retire les titres qui ne sont que le nom de la franchise : « JoJo no Kimyou na
+    Bouken » (préfixe du titre complet de la Part 7) ferait accepter n'importe quelle partie."""
+    canon = [normalize(c).split() for c in canonical if c]
+    keep = []
+    for t in titles:
+        words = normalize(t).split()
+        is_prefix = any(len(words) < len(c) and c[:len(words)] == words for c in canon)
+        if words and (not is_prefix or words in canon):
+            keep.append(t)
+    return keep
 
 
 def clean_release(title: str) -> list[str]:

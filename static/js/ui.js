@@ -84,6 +84,7 @@ export function poster(item, { current = false } = {}) {
   return h(
     "a",
     { class: "poster", href: item.href || `#/series/${item.id}`, "aria-current": current ? "true" : null,
+      "data-al": item.anilist_id || null,
       "aria-label": `${item.display_title}${st ? ` — ${st.label}` : ""}` },
     c,
     h("div", { class: "t" }, item.display_title),

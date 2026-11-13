@@ -102,7 +102,7 @@ async def test_expired_session_rejected(client):
 
 
 async def test_adult_series_refused(client, mock):
-    m = fakes.manga(contentRating="erotica")
+    m = fakes.manga(contentRating="pornographic")
     mock.get(f"{fakes.MD}/manga/{fakes.SERIES_ID}").mock(return_value=httpx.Response(200, json={"result": "ok", "data": m}))
     r = await client.get(f"/api/series/{fakes.SERIES_ID}")
     assert r.status_code == 404

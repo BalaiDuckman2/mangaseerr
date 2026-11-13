@@ -44,7 +44,8 @@ async def run_one(ctx: Context, row: dict) -> bool:
     query = row["search_query"] or row["title"]
     try:
         terms = SeriesRef.from_row(row).terms()
-        ranked = torrents.analyze_all(ctx, await ctx.jackett.search(query), terms["titles"], terms["authors"])
+        queries = [query, *[q for q in terms.get("queries", []) if q.lower() != query.lower()]][:3]
+        ranked = torrents.analyze_all(ctx, await torrents.multi_search(ctx, queries), terms["titles"], terms["authors"])
         best, reason = scoring.choose_best(ranked)
         if best is None:
             summary = f"{len(ranked)} résultat{'s' if len(ranked) > 1 else ''}, aucun fiable ({reason})"

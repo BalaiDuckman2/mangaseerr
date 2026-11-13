@@ -86,6 +86,10 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE requests ADD COLUMN match_terms TEXT;
     """,
+    # v5 : oublie les « pas de fiche MangaDex » mémorisés quand « erotica » était exclu (Berserk…)
+    """
+    DELETE FROM anilist_map WHERE mangadex_id IS NULL;
+    """,
 ]
 
 

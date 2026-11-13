@@ -98,6 +98,9 @@ def mock_anilist(mock, *media):
 
     def handler(request: httpx.Request):
         body = json.loads(request.content)
+        if "id_in" in body["query"]:
+            ids = body["variables"]["ids"]
+            return httpx.Response(200, json={"data": {"Page": {"media": [{"id": m["id"]} for m in media if m["id"] in ids]}}})
         if "Page(" in body["query"]:
             return httpx.Response(200, json={"data": {"Page": {
                 "pageInfo": {"total": len(media), "hasNextPage": False}, "media": list(media)}}})

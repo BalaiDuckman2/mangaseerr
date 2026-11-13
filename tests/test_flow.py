@@ -35,7 +35,7 @@ async def test_full_manual_flow(client, mock, deluge, komga):
 
     # 2. torrents (recherche avec le titre FR) — le lien Jackett n'est jamais exposé
     data = await search_torrents(client)
-    assert data["query"] == "One Piece (FR)"
+    assert data["query"] == "One Piece FR" and data["queries"] == ["One Piece FR", "One Piece"]
     assert "SECRETKEY" not in str(data) and "link" not in data["results"][0]
     token = data["results"][0]["token"]
 
@@ -235,7 +235,7 @@ async def test_mangadex_search_excludes_adult(client, mock, komga):
     fakes.mock_mangadex(mock)
     await client.get("/api/search", params={"q": "one"})
     req = [c.request for c in mock.calls if c.request.url.path == "/manga"][0]
-    assert req.url.params.get_list("contentRating[]") == ["safe", "suggestive"]
+    assert req.url.params.get_list("contentRating[]") == ["safe", "suggestive", "erotica"]  # jamais pornographic
 
 
 async def test_anilist_resolves_to_mangadex_and_caches(client, mock, deluge, komga):
@@ -298,3 +298,64 @@ async def test_mangadex_rate_limited(client, mock):
     mock.get(f"{fakes.MD}/manga").mock(return_value=httpx.Response(429, headers={"X-RateLimit-Retry-After": "0"}))
     r = await client.get("/api/search", params={"q": "x"})
     assert r.status_code == 503 and r.json()["error"]["code"] == "MANGADEX_RATE_LIMITED"
+
+
+async def test_berserk_erotica_kept_when_anilist_says_not_adult(client, mock, komga):
+    """MangaDex range Berserk en « erotica » : AniList (isAdult: false) tranche."""
+    berserk = fakes.manga(title="Berserk", fr=None, contentRating="erotica", links={"al": "30002"})
+    hentai = fakes.manga(id_=fakes.OTHER_ID, title="Some Hentai", fr=None, contentRating="erotica",
+                         links={"al": "999"})
+    fakes.mock_mangadex(mock, berserk, hentai)
+    route = fakes.mock_anilist(mock, fakes.al_media(id_=30002, romaji="Berserk", english="Berserk"))
+    items = (await client.get("/api/search", params={"q": "berserk"})).json()["items"]
+    assert [i["title"] for i in items] == ["Berserk"]  # l'autre est adulte selon AniList
+    body = route.calls.last.request.content.decode()
+    assert "isAdult: false" in body and "id_in" in body
+    assert (await client.get(f"/api/series/{fakes.SERIES_ID}")).status_code == 200
+    r = await client.get(f"/api/series/{fakes.OTHER_ID}")
+    assert r.status_code == 404 and r.json()["error"]["code"] == "ADULT_CONTENT"
+
+
+async def test_berserk_resolves_from_discovery(client, mock, komga):
+    berserk = fakes.manga(title="Berserk", fr=None, contentRating="erotica", links={"al": "30002"})
+    fakes.mock_mangadex(mock, berserk)
+    fakes.mock_anilist(mock, fakes.al_media(id_=30002, romaji="Berserk", english="Berserk"))
+    r = await client.get("/api/anilist/30002/resolve")
+    assert r.status_code == 200 and r.json()["mangadex_id"] == fakes.SERIES_ID
+    assert (await client.get(f"/api/series/{fakes.SERIES_ID}")).status_code == 200
+
+
+async def test_erotica_without_anilist_link_dropped(client, mock, komga):
+    fakes.mock_mangadex(mock, fakes.manga(title="Unknown", fr=None, contentRating="erotica", links={}))
+    assert (await client.get("/api/search", params={"q": "x"})).json()["items"] == []
+
+
+async def test_jojo_sbr_found_with_english_title(client, mock, deluge, komga):
+    """Le romaji complet ne trouve rien sur les trackers : on interroge aussi le titre
+    anglais et le sous-titre, et la release anglaise est reconnue comme la bonne série."""
+    sbr = fakes.manga(title="x", fr=None, cover="sbr.jpg")
+    sbr["attributes"]["title"] = {"ja-ro": "JoJo no Kimyou na Bouken: Part 7 - Steel Ball Run"}
+    sbr["attributes"]["altTitles"] = [{"ja-ro": "JoJo no Kimyou na Bouken"},
+                                      {"en": "JoJo's Bizarre Adventure: Part 7 – Steel Ball Run"}]
+    fakes.mock_mangadex(mock, sbr)
+    good = "JoJo's Bizarre Adventure - Part 7 Steel Ball Run Integrale T01-24 [eBooks officiels color jap][FR][CBZ]"
+    asked = []
+
+    def handler(request):
+        q = request.url.params.get("q")
+        asked.append(q)
+        items = []
+        if q in ("JoJo's Bizarre Adventure Part 7 Steel Ball Run", "Steel Ball Run"):
+            items.append(fakes.item(good, seeders=40, link=fakes.jackett_link(1)))
+        if q == "Steel Ball Run":
+            items.append(fakes.item("JoJo.no.Kimyou.na.Bouken.Part.3.Stardust.Crusaders.FR.CBZ", seeders=90))
+        return httpx.Response(200, text=fakes.torznab(*items))
+
+    mock.get(fakes.TORZNAB).mock(side_effect=handler)
+    data = (await client.get(f"/api/series/{fakes.SERIES_ID}/torrents")).json()
+    assert sorted(asked) == sorted(["JoJo's Bizarre Adventure Part 7 Steel Ball Run", "Steel Ball Run",
+                                    "JoJo no Kimyou na Bouken Part 7 Steel Ball Run"])
+    assert data["best"]["title"] == good
+    assert len([r for r in data["results"] if r["title"] == good]) == 1  # dédoublonné
+    # la Part 3 ne passe pas : « JoJo no Kimyou na Bouken » seul n'est qu'un nom de franchise
+    assert not any(r["title"].startswith("JoJo.no.Kimyou.na.Bouken.Part.3") and r["trusted"] for r in data["results"])

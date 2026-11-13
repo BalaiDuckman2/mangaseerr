@@ -1,6 +1,6 @@
 import { api } from "../api.js";
 import { STATE, ago, busy, bytes, clear, cover, h, icon, toast } from "../ui.js";
-import { emptyBlock, errorBlock, invalidateBrowse, lastBrowseHref } from "./browse.js";
+import { emptyBlock, errorBlock, lastBrowseHref, markSeries } from "./browse.js";
 
 const MAX_SCORE = 65; // ~ pack + format + VF + 300 seeders : au-delà la barre est pleine
 const PREF_ALL = "mangaseerr.allLanguages";
@@ -112,9 +112,9 @@ function buildSendBar(bar, results, state, onChange) {
   wait.addEventListener("click", () => busy(wait, async () => {
     try {
       await api("/watchlist", { method: "POST", body: {
-        mangadex_id: state.series.id, root_folder_id: Number(select.value), query: state.query || state.data?.query } });
+        mangadex_id: state.series.id, root_folder_id: Number(select.value), query: state.query || undefined } });
       toast("Série mise en attente : elle sera relancée cette nuit.", "ok");
-      invalidateBrowse();
+      markSeries(state.series, "waiting");
       onChange();
     } catch (e) { toast(e.message, "error"); }
   }));
@@ -149,7 +149,8 @@ async function search(results, bar, state, onChange) {
     return;
   }
   state.data = data;
-  if (!input.value) input.value = data.query;
+  // Requêtes automatiques : affichées en indication, le champ reste libre pour une requête perso.
+  if (!state.query) input.placeholder = `Auto : ${data.queries.join(" · ")}`;
 
   if (locked(state)) {
     reason.textContent = "Une demande existe déjà pour cette série.";
@@ -206,7 +207,7 @@ async function send(btn, state, token, mode, onChange) {
       const res = await api("/requests", { method: "POST", body: {
         token, mode, root_folder_id: Number(state.ui.select.value) } });
       toast(`Envoyé à Deluge → ${res.destination}`, "ok");
-      invalidateBrowse();
+      markSeries(state.series, "requested");
       onChange();
     } catch (e) {
       toast(e.message, "error");

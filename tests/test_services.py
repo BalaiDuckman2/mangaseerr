@@ -24,7 +24,8 @@ async def test_nightly_sends_trusted_result(client, mock, deluge):
     mock.get(fakes.jackett_link(1)).mock(return_value=httpx.Response(200, content=torrent))
 
     assert await watchlist.run_all(client.ctx) == 1
-    assert route.calls.last.request.url.params["q"] == "One Piece (FR)"
+    asked = {c.request.url.params["q"] for c in route.calls if c.request.url.params.get("t") == "search"}
+    assert asked == {"One Piece (FR)", "One Piece FR", "One Piece"}
     row = await client.ctx.db.get_request(req_id)
     assert row["status"] == "sent" and row["source"] == "auto" and row["infohash"] == ih
     assert row["last_search_result"].startswith("Envoyé")

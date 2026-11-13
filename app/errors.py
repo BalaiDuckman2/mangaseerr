@@ -22,6 +22,7 @@ MESSAGES: dict[str, tuple[int, str]] = {
     "MANGADEX_UNAVAILABLE": (502, "MangaDex est indisponible pour le moment. Réessayez dans quelques minutes."),
     "MANGADEX_RATE_LIMITED": (503, "Limite de requêtes MangaDex atteinte. Patientez quelques secondes puis réessayez."),
     "SERIES_NOT_FOUND": (404, "Série introuvable sur MangaDex."),
+    "ADULT_CONTENT": (404, "Contenu adulte : cette série est exclue de Mangaseerr."),
     "ANILIST_UNAVAILABLE": (502, "AniList est indisponible : la découverte est vide pour le moment. La recherche reste disponible."),
     "NOT_ON_MANGADEX": (404, "Cette série n'a pas de fiche MangaDex correspondante : utilisez la recherche par titre."),
     # Demandes
