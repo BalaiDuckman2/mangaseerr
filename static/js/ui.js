@@ -147,7 +147,8 @@ export function requestLive(it) {
       it.live_state === "downloading" ? h("span", {}, speed(it.speed)) : null,
       it.live_state === "downloading" ? h("span", {}, `reste ${eta(it.eta)}`) : null,
       ["downloading", "stalled"].includes(it.live_state) && it.seeds != null
-        ? h("span", {}, `${it.seeds} seeder${it.seeds > 1 ? "s" : ""} connecté${it.seeds > 1 ? "s" : ""}`) : null));
+        ? h("span", {}, `${it.seeds} seeder${it.seeds > 1 ? "s" : ""} connecté${it.seeds > 1 ? "s" : ""}`
+          + (it.swarm_seeds != null && it.swarm_seeds >= 0 ? ` sur ${it.swarm_seeds}` : "")) : null));
 }
 
 // Problème à afficher sous une demande : celui de Deluge prime sur celui de Komga.

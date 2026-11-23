@@ -174,12 +174,12 @@ function setupDone(sec) {
 
 // Champs qui font reconstruire une ligne ; la progression (vitesse, reste…) est à part.
 function staticPart(it) {
-  const { progress, speed, eta, seeds, peers, live_state, live_label, ...rest } = it;
+  const { progress, speed, eta, seeds, peers, swarm_seeds, live_state, live_label, ...rest } = it;
   return { ...rest, failed: FAILED_STATES.includes(live_state), tag: live_state };
 }
 
 function updateLive(row, it) {
-  const sig = JSON.stringify([it.progress, it.speed, it.eta, it.seeds, it.live_state]);
+  const sig = JSON.stringify([it.progress, it.speed, it.eta, it.seeds, it.swarm_seeds, it.live_state]);
   if (row.liveSig === sig) return;
   row.liveSig = sig;
   const bar = row.live.querySelector(".progress");

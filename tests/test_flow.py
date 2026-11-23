@@ -542,7 +542,7 @@ async def test_stalled_without_alternative_is_shown(client, mock, deluge, komga)
     assert "aucun autre torrent fiable" in row["last_search_result"]
     one = (await client.get(f"/api/requests/{req_id}")).json()
     assert one["live_state"] == "stalled" and one["live_label"] == "Bloqué : plus de sources"
-    assert one["seeds"] == 3
+    assert one["seeds"] == 3 and one["swarm_seeds"] == 5
 
     calls = len([c for c in mock.calls if "torznab" in str(c.request.url)])
     await komga_sync.tick(client.ctx)  # une seule recherche par blocage

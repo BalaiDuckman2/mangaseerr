@@ -225,8 +225,9 @@ async def _track_progress(ctx: Context, row: dict, st: dict) -> None:
             fields = dict(progress_at=now)
         elif datetime.fromisoformat(now) - since >= timedelta(hours=ctx.settings.stall_hours):
             fields = dict(stalled_at=now)
-            log.warning("Téléchargement bloqué depuis %s (aucune donnée reçue, %s seeder(s) connecté(s)) : %s",
-                        row["progress_at"], st.get("num_seeds", "?"), row["title"])
+            log.warning("Téléchargement bloqué depuis %s (aucune donnée reçue, %s seeder(s) connecté(s) "
+                        "sur %s annoncé(s) par le tracker) : %s",
+                        row["progress_at"], st.get("num_seeds", "?"), st.get("total_seeds", "?"), row["title"])
     if fields:
         await ctx.db.update_request(row["id"], **fields)
         row.update(fields)
@@ -303,6 +304,8 @@ async def _live_items(ctx: Context, active: list[dict]) -> tuple[list[dict], str
             eta=st.get("eta") if st else None,
             seeds=st.get("num_seeds") if st else None,
             peers=st.get("num_peers") if st else None,
+            # seeders annoncés par le tracker : 0 connecté sur N connus ≠ torrent mort (0 sur 0)
+            swarm_seeds=st.get("total_seeds") if st else None,
             can_scan=ctx.komga_enabled and row["status"] in (COMPLETED, SCANNING, AVAILABLE),
         )
         items.append(item)
