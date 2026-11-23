@@ -223,7 +223,8 @@ class FakeDeluge:
                 return err("Torrent already in session (%s)." % ih)
             self.torrents[ih] = {"name": "t", "state": "Downloading", "progress": 12.5, "is_finished": False,
                                  "download_payload_rate": 1024, "eta": 600, "total_size": 1, "total_done": 0,
-                                 "save_path": opts.get("download_location"), "label": None}
+                                 "save_path": opts.get("download_location"), "label": None,
+                                 "num_seeds": 3, "num_peers": 1, "total_seeds": 5, "total_peers": 2}
             return ok(ih)
         if method == "core.get_enabled_plugins":
             return ok(self.plugins)
@@ -234,6 +235,9 @@ class FakeDeluge:
             return ok(None)
         if method == "label.set_torrent":
             self.torrents[params[0]]["label"] = params[1]
+            return ok(None)
+        if method == "core.pause_torrent":
+            self.torrents[params[0]]["state"] = "Paused"
             return ok(None)
         if method == "core.get_torrents_status":
             ids = params[0]["id"]

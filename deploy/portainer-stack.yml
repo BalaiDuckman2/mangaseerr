@@ -34,3 +34,4 @@ services:
       # Comportement
       AUTO_MIN_SEEDERS: ${AUTO_MIN_SEEDERS:-2}
       AUTO_SEARCH_HOUR: ${AUTO_SEARCH_HOUR:-3}
+      STALL_TIMEOUT_HOURS: ${STALL_TIMEOUT_HOURS:-6}

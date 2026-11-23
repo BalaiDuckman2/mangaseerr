@@ -5,6 +5,7 @@ import json
 import logging
 import sqlite3
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from ..context import Context
 from ..core import paths
@@ -76,12 +77,14 @@ async def _hash_taken(ctx: Context, infohash: str, own_id: int | None) -> bool:
 
 
 async def dispatch(ctx: Context, series: SeriesRef, root: dict, result: TorrentResult, *, source: str,
-                   search_query: str | None = None, replace: bool = False) -> dict:
+                   search_query: str | None = None, replace: bool = False,
+                   skip_hashes: frozenset[str] = frozenset()) -> dict:
     """Envoie un résultat à Deluge et enregistre/actualise la demande de la série.
 
     `replace` : la série a déjà une demande envoyée (torrent introuvable, en erreur…) ;
     on lui associe un autre torrent. L'ancien reste dans Deluge : on ne le supprime pas.
-    Une demande terminée (disponible dans Komga) ne se remplace pas."""
+    Une demande terminée (disponible dans Komga) ne se remplace pas.
+    `skip_hashes` : torrents à ne pas renvoyer (déjà essayés), vérifiés une fois l'infohash connu."""
     async with ctx.series_locks[series.mangadex_id]:
         existing = await ctx.db.get_request_by_series(series.mangadex_id)
         if existing and existing["status"] != WAITING:
@@ -90,6 +93,9 @@ async def dispatch(ctx: Context, series: SeriesRef, root: dict, result: TorrentR
             if existing["status"] == AVAILABLE:
                 raise AppError("REPLACE_AVAILABLE")
         own_id = existing["id"] if existing else None
+        tried = tried_hashes(existing) if existing else []
+        if existing and existing["infohash"] and existing["infohash"] not in tried:
+            tried.append(existing["infohash"])
         known_hash = result.infohash or magnet_infohash(result.magnet or "")
         if known_hash and await _hash_taken(ctx, known_hash, own_id):
             raise AppError("ALREADY_REQUESTED")
@@ -102,6 +108,8 @@ async def dispatch(ctx: Context, series: SeriesRef, root: dict, result: TorrentR
             raise AppError("TORRENT_DOWNLOAD_FAILED", detail="ni lien ni magnet")
 
         computed = info_hash(payload) if kind == "file" else magnet_infohash(payload)
+        if (computed or known_hash) in skip_hashes:
+            raise AppError("ALREADY_REQUESTED", detail="torrent déjà essayé pour cette série")
         if computed and computed != known_hash and await _hash_taken(ctx, computed, own_id):
             raise AppError("ALREADY_REQUESTED")
 
@@ -121,6 +129,9 @@ async def dispatch(ctx: Context, series: SeriesRef, root: dict, result: TorrentR
             size_bytes=result.size, sent_at=now_iso(), komga_error=None,
             # repart de zéro (après un remplacement, rien de l'ancien torrent ne subsiste)
             completed_at=None, scan_requested_at=None, scan_checks=0, komga_series_id=None,
+            done_bytes=None, progress_at=None, stalled_at=None,
+            # torrents déjà essayés pour cette série : un remplacement automatique ne les reprend pas
+            tried_hashes=json.dumps(tried) if tried else None,
         )
         if search_query:
             fields["search_query"] = search_query
@@ -135,6 +146,14 @@ async def dispatch(ctx: Context, series: SeriesRef, root: dict, result: TorrentR
         return await ctx.db.get_request(request_id)
 
 
+def tried_hashes(row: dict) -> list[str]:
+    try:
+        data = json.loads(row.get("tried_hashes") or "[]")
+    except ValueError:
+        return []
+    return [h for h in data if isinstance(h, str)]
+
+
 # ---- suivi --------------------------------------------------------------------
 
 LIVE_LABELS = {
@@ -143,6 +162,7 @@ LIVE_LABELS = {
     "paused": "En pause",
     "error": "Erreur Deluge",
     "missing": "Introuvable dans Deluge",
+    "stalled": "Bloqué : plus de sources",
     "queued": "En file d'attente",
     "checking": "Vérification",
     "completed": "Terminé",
@@ -173,7 +193,43 @@ def live_state(row: dict, st: dict | None, deluge_ok: bool) -> str:
         return "queued"
     if state in ("checking", "allocating", "moving"):
         return "checking"
+    if row.get("stalled_at"):
+        return "stalled"
     return "downloading"
+
+
+def _parse(ts: str | None) -> datetime | None:
+    try:
+        return datetime.fromisoformat(ts) if ts else None
+    except ValueError:
+        return None
+
+
+async def _track_progress(ctx: Context, row: dict, st: dict) -> None:
+    """Détecte un téléchargement bloqué : Deluge le dit « Downloading » mais plus aucun
+    octet n'arrive (aucun seeder joignable, magnet sans métadonnées…). Deluge ne signale
+    jamais ce cas lui-même : sans ce suivi, la demande resterait « en cours » indéfiniment."""
+    now = now_iso()
+    done = int(st.get("total_done") or 0)
+    state = (st.get("state") or "").lower()
+    fields: dict = {}
+    if row.get("done_bytes") is None or done > row["done_bytes"]:
+        fields = dict(done_bytes=done, progress_at=now, stalled_at=None)
+    elif state != "downloading":
+        # en pause, en file d'attente, en vérification : ce n'est pas un manque de sources,
+        # le chronomètre ne tourne pas.
+        fields = dict(progress_at=now)
+    elif ctx.settings.stall_hours > 0 and not row.get("stalled_at"):
+        since = _parse(row.get("progress_at"))
+        if since is None:
+            fields = dict(progress_at=now)
+        elif datetime.fromisoformat(now) - since >= timedelta(hours=ctx.settings.stall_hours):
+            fields = dict(stalled_at=now)
+            log.warning("Téléchargement bloqué depuis %s (aucune donnée reçue, %s seeder(s) connecté(s)) : %s",
+                        row["progress_at"], st.get("num_seeds", "?"), row["title"])
+    if fields:
+        await ctx.db.update_request(row["id"], **fields)
+        row.update(fields)
 
 
 async def apply_deluge_status(ctx: Context, rows: list[dict], statuses: dict[str, dict]) -> None:
@@ -189,9 +245,11 @@ async def apply_deluge_status(ctx: Context, rows: list[dict], statuses: dict[str
             await ctx.db.update_request(row["id"], status=COMPLETED, completed_at=now_iso())
             row["status"] = COMPLETED
             log.info("Téléchargement terminé : %s", row["title"])
-        elif row["status"] == SENT:
+            continue
+        if row["status"] == SENT:
             await ctx.db.update_request(row["id"], status=DOWNLOADING)
             row["status"] = DOWNLOADING
+        await _track_progress(ctx, row, st)
 
 
 def _public_row(ctx: Context, row: dict) -> dict:
@@ -215,6 +273,8 @@ def _public_row(ctx: Context, row: dict) -> dict:
         "search_query": row["search_query"],
         "last_search_at": row["last_search_at"],
         "last_search_result": row["last_search_result"],
+        "stalled_at": row.get("stalled_at"),
+        "progress_at": row.get("progress_at"),
     }
 
 
@@ -241,6 +301,8 @@ async def _live_items(ctx: Context, active: list[dict]) -> tuple[list[dict], str
             progress=round(st.get("progress", 0), 1) if st else (100.0 if row["status"] == AVAILABLE else None),
             speed=st.get("download_payload_rate") if st else None,
             eta=st.get("eta") if st else None,
+            seeds=st.get("num_seeds") if st else None,
+            peers=st.get("num_peers") if st else None,
             can_scan=ctx.komga_enabled and row["status"] in (COMPLETED, SCANNING, AVAILABLE),
         )
         items.append(item)

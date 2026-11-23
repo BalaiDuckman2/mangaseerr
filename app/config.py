@@ -27,6 +27,8 @@ class Settings:
     komga_password: str = ""
     auto_min_seeders: int = 2
     auto_search_hour: int = 3
+    # Heures sans aucun octet reçu avant de déclarer un téléchargement bloqué (0 = jamais)
+    stall_hours: float = 6.0
     port: int = 8080
     log_level: str = "INFO"
     tz: str = "Europe/Paris"
@@ -67,6 +69,7 @@ class Settings:
             ),
             "AUTO_MIN_SEEDERS": str(self.auto_min_seeders),
             "AUTO_SEARCH_HOUR": f"{self.auto_search_hour} h",
+            "STALL_TIMEOUT_HOURS": f"{self.stall_hours:g} h" if self.stall_hours else "(désactivé)",
             "TZ": self.tz,
             "LOG_LEVEL": self.log_level,
         }
@@ -157,6 +160,7 @@ def load_settings(env=None) -> Settings:
         komga_password=komga_password,
         auto_min_seeders=_int(env, "AUTO_MIN_SEEDERS", 2, 0, 10_000, errors),
         auto_search_hour=_int(env, "AUTO_SEARCH_HOUR", 3, 0, 23, errors),
+        stall_hours=float(_int(env, "STALL_TIMEOUT_HOURS", 6, 0, 720, errors)),
         port=_int(env, "PORT", 8080, 1, 65535, errors),
         log_level=log_level,
         tz=tz,

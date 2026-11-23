@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 STATUS_KEYS = [
     "name", "state", "progress", "download_payload_rate", "eta",
     "is_finished", "total_size", "total_done", "save_path",
+    "num_seeds", "num_peers", "total_seeds", "total_peers",
 ]
 NOT_AUTHENTICATED = 1  # code d'erreur JSON-RPC Deluge
 
@@ -146,6 +147,16 @@ class DelugeClient:
         await self.ensure_connected()
         result = await self._call_app("core.get_torrents_status", {"id": hashes}, STATUS_KEYS)
         return {k.lower(): v for k, v in (result or {}).items()}
+
+    async def pause(self, torrent_id: str) -> bool:
+        """Met un torrent en pause (best effort : un échec est seulement journalisé)."""
+        try:
+            await self.ensure_connected()
+            await self.call("core.pause_torrent", torrent_id)
+            return True
+        except (DelugeRPCError, AppError) as exc:
+            log.warning("Impossible de mettre en pause le torrent %s : %s", torrent_id, exc)
+            return False
 
     async def check(self) -> None:
         await self.login()
