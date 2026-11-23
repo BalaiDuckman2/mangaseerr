@@ -1,6 +1,6 @@
 import { api } from "../api.js";
 import {
-  STATE, ago, busy, bytes, clear, confirmButton, cover, h, icon, requestError, requestLive, requestStateKey,
+  FAILED_STATES, STATE, ago, busy, bytes, clear, confirmButton, cover, h, icon, requestError, requestLive, requestStateKey,
   requestSteps, requestsChanged, setObi, toast,
 } from "../ui.js";
 import { emptyBlock, errorBlock, lastBrowseHref, markSeries } from "./browse.js";
@@ -132,7 +132,7 @@ function requestBlock(state) {
   const block = h("section", { class: "req-block", "aria-label": "Demande", dataset: { kind: "sent" } },
     h("div", { class: "section-head" }, title), info, actions);
   block.update = (it) => {
-    const failed = ["error", "missing"].includes(it.live_state);
+    const failed = FAILED_STATES.includes(it.live_state);
     const done = it.status === "available";
     title.textContent = done ? "Demande terminée" : "Demande en cours";
     clear(info,

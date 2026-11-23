@@ -3,7 +3,7 @@
 # les variables dans « Environment variables » (voir deploy/DEPLOIEMENT.md).
 services:
   mangaseerr:
-    image: balaiduckman2/mangaseerr:0.3.1
+    image: balaiduckman2/mangaseerr:0.3.2
     container_name: mangaseerr
     user: "0:0"
     restart: unless-stopped
@@ -34,3 +34,4 @@ services:
       # Comportement
       AUTO_MIN_SEEDERS: ${AUTO_MIN_SEEDERS:-2}
       AUTO_SEARCH_HOUR: ${AUTO_SEARCH_HOUR:-3}
+      STALL_TIMEOUT_HOURS: ${STALL_TIMEOUT_HOURS:-6}

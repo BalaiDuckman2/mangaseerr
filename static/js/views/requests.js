@@ -1,6 +1,6 @@
 import { api } from "../api.js";
 import {
-  ago, busy, clear, confirmButton, cover, datetime, h, icon, isEngaged, pendingCount, reducedMotion,
+  FAILED_STATES, ago, busy, clear, confirmButton, cover, datetime, h, icon, isEngaged, pendingCount, reducedMotion,
   requestError, requestLive, requestSteps, toast,
 } from "../ui.js";
 import { emptyBlock, errorBlock, invalidateBrowse } from "./browse.js";
@@ -174,12 +174,12 @@ function setupDone(sec) {
 
 // Champs qui font reconstruire une ligne ; la progression (vitesse, reste…) est à part.
 function staticPart(it) {
-  const { progress, speed, eta, live_state, live_label, ...rest } = it;
-  return { ...rest, failed: ["error", "missing"].includes(live_state), tag: live_state };
+  const { progress, speed, eta, seeds, peers, swarm_seeds, live_state, live_label, ...rest } = it;
+  return { ...rest, failed: FAILED_STATES.includes(live_state), tag: live_state };
 }
 
 function updateLive(row, it) {
-  const sig = JSON.stringify([it.progress, it.speed, it.eta, it.live_state]);
+  const sig = JSON.stringify([it.progress, it.speed, it.eta, it.seeds, it.swarm_seeds, it.live_state]);
   if (row.liveSig === sig) return;
   row.liveSig = sig;
   const bar = row.live.querySelector(".progress");
@@ -195,7 +195,7 @@ function updateLive(row, it) {
 }
 
 function activeRow(it, komgaEnabled, live, changed) {
-  const failed = ["error", "missing"].includes(it.live_state);
+  const failed = FAILED_STATES.includes(it.live_state);
   const actions = h("div", { class: "req-actions" });
   if (failed && it.status !== "available") {
     actions.append(h("a", { class: "btn small", href: `#/series/${it.mangadex_id}?replace=1` }, icon("refresh"), "Chercher un autre torrent"));

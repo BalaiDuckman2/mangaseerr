@@ -8,7 +8,7 @@ from ..context import Context
 from ..core import paths, scoring
 from ..db import WAITING, now_iso
 from ..errors import AppError
-from . import catalog, torrents
+from . import catalog, stalls, torrents
 from .requests import SeriesRef, dispatch, resolve_root
 
 log = logging.getLogger(__name__)
@@ -85,4 +85,8 @@ async def run_all(ctx: Context) -> int:
         if i:
             await asyncio.sleep(ctx.settings.nightly_delay)  # ménage les indexeurs
         sent += await run_one(ctx, row)
+    # Téléchargements bloqués (plus de sources) : un autre torrent fiable a pu apparaître.
+    for row in await stalls.stalled_rows(ctx):
+        await asyncio.sleep(ctx.settings.nightly_delay)
+        sent += await stalls.replace(ctx, row)
     return sent

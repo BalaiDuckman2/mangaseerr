@@ -123,11 +123,14 @@ export function requestSteps(item, komgaEnabled) {
 }
 
 // Progression, vitesse et temps restant d'une demande envoyée (null si terminée).
+// États où la demande n'avancera plus seule : « Chercher un autre torrent » est mis en avant.
+export const FAILED_STATES = ["error", "missing", "stalled"];
+
 export function requestLive(it) {
   if (it.live_state === "available") return null;
   const pct = it.progress;
   const known = pct !== null && pct !== undefined;
-  const liveColor = { error: "red", missing: "red", paused: "orange", unknown: "orange" }[it.live_state] || "ink";
+  const liveColor = { error: "red", missing: "red", stalled: "red", paused: "orange", unknown: "orange" }[it.live_state] || "ink";
   // L'étape tamponnée dit déjà « téléchargement / scannée » : la pastille n'apparaît
   // que pour ce que la frise ne dit pas (pause, erreur, introuvable, seed…).
   const liveTag = ["downloading", "scanning", "completed"].includes(it.live_state) ? null
@@ -142,11 +145,20 @@ export function requestLive(it) {
       liveTag,
       known ? h("span", {}, `${pct.toLocaleString("fr-FR")} %`) : null,
       it.live_state === "downloading" ? h("span", {}, speed(it.speed)) : null,
-      it.live_state === "downloading" ? h("span", {}, `reste ${eta(it.eta)}`) : null));
+      it.live_state === "downloading" ? h("span", {}, `reste ${eta(it.eta)}`) : null,
+      ["downloading", "stalled"].includes(it.live_state) && it.seeds != null
+        ? h("span", {}, `${it.seeds} seeder${it.seeds > 1 ? "s" : ""} connecté${it.seeds > 1 ? "s" : ""}`
+          + (it.swarm_seeds != null && it.swarm_seeds >= 0 ? ` sur ${it.swarm_seeds}` : "")) : null));
 }
 
 // Problème à afficher sous une demande : celui de Deluge prime sur celui de Komga.
 export function requestError(it) {
+  if (it.live_state === "stalled") {
+    // pastille rouge + ce que la recherche d'un autre torrent a donné
+    const found = it.last_search_result && it.last_search_at >= it.stalled_at;
+    return h("div", { class: "req-error" }, found ? it.last_search_result
+      : "Aucune donnée reçue depuis longtemps : recherche d'un autre torrent en cours…");
+  }
   if (["error", "missing"].includes(it.live_state)) return null; // déjà dit par la pastille rouge
   return it.komga_error ? h("div", { class: "req-error" }, it.komga_error) : null;
 }

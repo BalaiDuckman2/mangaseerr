@@ -142,6 +142,7 @@ Au premier démarrage : si `root_folders` est vide → insertion de `DELUGE_DOWN
 - États **persistés** : `waiting, sent, downloading, completed, scanning, available`.
 - États **live** (calculés à l'affichage depuis Deluge, non stockés) : en pause, seed, erreur Deluge, **introuvable dans Deluge**, progression, vitesse, ETA.
 - `sent → downloading → completed` est avancé par la tâche de surveillance (et opportunément par `GET /api/requests`).
+- **Téléchargement bloqué** (live `stalled`) : Deluge dit « Downloading » mais `total_done` n'a pas augmenté depuis `STALL_TIMEOUT_HOURS` (6 h par défaut ; le chronomètre est figé en pause, file d'attente ou vérification). Deluge ne signale jamais ce cas (plus aucun seeder, magnet sans métadonnées). `done_bytes`/`progress_at` mémorisent la dernière progression, `stalled_at` le blocage. La surveillance cherche alors **une fois** un autre torrent qui passe le seuil de confiance, hors torrents déjà essayés (`tried_hashes`) : trouvé → envoi en remplacement (`replace`), l'ancien torrent est mis en pause (pas supprimé) ; sinon `last_search_result` l'explique et la relance nocturne réessaie chaque nuit. Le blocage est levé dès que des données arrivent.
 - Erreurs d'envoi (Deluge injoignable, token expiré…) : pas de demande créée, erreur renvoyée à l'UI. En relance nocturne : la série reste `waiting` et `last_search_result` décrit l'échec.
 
 ## 5. Tâches de fond (asyncio, lancées dans le lifespan)
@@ -150,7 +151,7 @@ Au premier démarrage : si `root_folders` est vide → insertion de `DELUGE_DOWN
    - un `core.get_torrents_status` pour toutes les demandes `sent/downloading/completed/scanning` ;
    - transitions de statut ; pour chaque `completed` sans scan → POST scan sur la bibliothèque associée (une fois) ;
    - pour chaque `scanning` : recherche Komga (nom du dossier, puis titre normalisé) ; max **10 vérifications** (≈ 10 min) avant `KOMGA_SERIES_NOT_FOUND`. Pas de `sleep` dédié par demande : on réutilise le tick.
-2. **`nightly_search`** — calcule la prochaine occurrence de `AUTO_SEARCH_HOUR` dans `TZ` (zoneinfo), dort, puis relance chaque série `waiting` avec **15 s** entre deux requêtes Jackett.
+2. **`nightly_search`** — calcule la prochaine occurrence de `AUTO_SEARCH_HOUR` dans `TZ` (zoneinfo), dort, puis relance chaque série `waiting`, puis chaque téléchargement bloqué, avec **15 s** entre deux requêtes Jackett.
 - Chaque boucle est protégée (try/except + log, jamais de crash du process) et annulée proprement à l'arrêt.
 - Un `asyncio.Lock` par série empêche « Relancer maintenant » et la relance nocturne de s'exécuter en même temps.
 

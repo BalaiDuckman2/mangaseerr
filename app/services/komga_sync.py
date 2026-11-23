@@ -7,7 +7,7 @@ from ..context import Context
 from ..core.titles import normalize, title_keys
 from ..db import AVAILABLE, COMPLETED, DOWNLOADING, SCANNING, SENT, now_iso
 from ..errors import AppError
-from . import komga_index
+from . import komga_index, stalls
 from .requests import apply_deluge_status
 
 log = logging.getLogger(__name__)
@@ -23,6 +23,10 @@ async def tick(ctx: Context) -> None:
             await apply_deluge_status(ctx, downloading, statuses)
         except AppError as exc:
             log.warning("Surveillance : Deluge indisponible (%s)", exc.message)
+        else:
+            for row in downloading:
+                if stalls.needs_search(row):
+                    await stalls.replace(ctx, row)
     if not ctx.komga_enabled:
         return
     for row in await ctx.db.requests_by_status(COMPLETED, SCANNING):

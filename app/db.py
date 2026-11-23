@@ -90,6 +90,13 @@ MIGRATIONS: list[str] = [
     """
     DELETE FROM anilist_map WHERE mangadex_id IS NULL;
     """,
+    # v6 : détection des téléchargements bloqués (plus aucune source)
+    """
+    ALTER TABLE requests ADD COLUMN done_bytes INTEGER;
+    ALTER TABLE requests ADD COLUMN progress_at TEXT;
+    ALTER TABLE requests ADD COLUMN stalled_at TEXT;
+    ALTER TABLE requests ADD COLUMN tried_hashes TEXT;
+    """,
 ]
 
 

@@ -497,3 +497,97 @@ async def test_search_next_offset(client, mock, komga):
     r = await client.get("/api/search", params={"q": "serie", "offset": 48})
     assert r.json()["next_offset"] is None
     assert route.calls.last.request.url.params["offset"] == "48"
+
+
+# ---- téléchargements bloqués (plus de sources) ---------------------------------------
+
+async def stall(client, req_id, hours=7):
+    """Recule l'horloge de progression : rien reçu depuis `hours` heures."""
+    from datetime import UTC, datetime, timedelta
+    past = (datetime.now(UTC) - timedelta(hours=hours)).isoformat(timespec="seconds")
+    await client.ctx.db.update_request(req_id, progress_at=past)
+
+
+async def test_stalled_download_replaced_automatically(client, mock, deluge, komga):
+    tokens, ih1, ih2 = await two_results(client, mock)
+    req_id = (await client.post("/api/requests", json={"token": tokens["One Piece T01-T20 FR CBZ"]})).json()["id"]
+    deluge.torrents[ih1].update(total_done=500, num_seeds=0, download_payload_rate=0)
+    await komga_sync.tick(client.ctx)  # premier passage : point de départ de la progression
+    row = await client.ctx.db.get_request(req_id)
+    assert row["done_bytes"] == 500 and row["progress_at"] and row["stalled_at"] is None
+
+    await komga_sync.tick(client.ctx)  # toujours 500 octets, mais pas encore assez longtemps
+    assert (await client.ctx.db.get_request(req_id))["stalled_at"] is None
+
+    await stall(client, req_id)
+    await komga_sync.tick(client.ctx)
+    row = await client.ctx.db.get_request(req_id)
+    # bloqué → un autre torrent fiable a été envoyé, l'ancien mis en pause
+    assert row["infohash"] == ih2 and row["status"] == "sent" and row["stalled_at"] is None
+    assert json.loads(row["tried_hashes"]) == [ih1]
+    assert deluge.torrents[ih1]["state"] == "Paused" and ih2 in deluge.torrents
+    assert row["last_search_result"].startswith("Bloqué sans sources : remplacé par One Piece Intégrale")
+
+
+async def test_stalled_without_alternative_is_shown(client, mock, deluge, komga):
+    tokens, ih1, ih2 = await two_results(client, mock)
+    req_id = (await client.post("/api/requests", json={"token": tokens["One Piece T01-T20 FR CBZ"]})).json()["id"]
+    # l'autre torrent a déjà été essayé (et bloqué) : il ne doit pas être repris
+    await client.ctx.db.update_request(req_id, tried_hashes=json.dumps([ih2]))
+    await komga_sync.tick(client.ctx)
+    await stall(client, req_id)
+    await komga_sync.tick(client.ctx)
+    row = await client.ctx.db.get_request(req_id)
+    assert row["infohash"] == ih1 and row["stalled_at"]
+    assert "aucun autre torrent fiable" in row["last_search_result"]
+    one = (await client.get(f"/api/requests/{req_id}")).json()
+    assert one["live_state"] == "stalled" and one["live_label"] == "Bloqué : plus de sources"
+    assert one["seeds"] == 3 and one["swarm_seeds"] == 5
+
+    calls = len([c for c in mock.calls if "torznab" in str(c.request.url)])
+    await komga_sync.tick(client.ctx)  # une seule recherche par blocage
+    assert len([c for c in mock.calls if "torznab" in str(c.request.url)]) == calls
+
+    # des données arrivent de nouveau : le blocage est levé
+    deluge.torrents[ih1]["total_done"] = 10_000
+    await komga_sync.tick(client.ctx)
+    assert (await client.ctx.db.get_request(req_id))["stalled_at"] is None
+    assert (await client.get(f"/api/requests/{req_id}")).json()["live_state"] == "downloading"
+
+
+async def test_paused_or_queued_torrent_is_not_stalled(client, mock, deluge):
+    tokens, ih1, _ = await two_results(client, mock)
+    req_id = (await client.post("/api/requests", json={"token": tokens["One Piece T01-T20 FR CBZ"]})).json()["id"]
+    await komga_sync.tick(client.ctx)
+    for state in ("Paused", "Queued"):
+        deluge.torrents[ih1]["state"] = state
+        await stall(client, req_id)
+        await komga_sync.tick(client.ctx)
+        assert (await client.ctx.db.get_request(req_id))["stalled_at"] is None
+
+
+async def test_stall_detection_disabled(client, mock, deluge):
+    from dataclasses import replace
+    client.ctx.settings = replace(client.ctx.settings, stall_hours=0)
+    tokens, ih1, _ = await two_results(client, mock)
+    req_id = (await client.post("/api/requests", json={"token": tokens["One Piece T01-T20 FR CBZ"]})).json()["id"]
+    await komga_sync.tick(client.ctx)
+    await stall(client, req_id, hours=1000)
+    await komga_sync.tick(client.ctx)
+    assert (await client.ctx.db.get_request(req_id))["stalled_at"] is None
+
+
+async def test_nightly_retries_stalled_download(client, mock, deluge, komga):
+    from app.services import watchlist
+    tokens, ih1, ih2 = await two_results(client, mock)
+    req_id = (await client.post("/api/requests", json={"token": tokens["One Piece T01-T20 FR CBZ"]})).json()["id"]
+    await client.ctx.db.update_request(req_id, tried_hashes=json.dumps([ih2]))
+    await komga_sync.tick(client.ctx)
+    await stall(client, req_id)
+    await komga_sync.tick(client.ctx)
+    assert (await client.ctx.db.get_request(req_id))["stalled_at"]
+    # entre-temps l'autre torrent redevient envisageable (ex. oubli de l'historique) : la nuit le reprend
+    await client.ctx.db.update_request(req_id, tried_hashes=None)
+    assert await watchlist.run_all(client.ctx) == 1
+    row = await client.ctx.db.get_request(req_id)
+    assert row["infohash"] == ih2 and row["stalled_at"] is None
