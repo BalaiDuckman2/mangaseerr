@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from urllib.parse import unquote
 
 from ..context import Context
 from ..core.titles import normalize, title_keys
@@ -58,10 +59,33 @@ async def trigger_scan(ctx: Context, row: dict) -> None:
     log.info("Scan Komga demandé pour « %s » (bibliothèque %s)", row["title"], library_id)
 
 
+def _path_segments(url: str) -> list[str]:
+    """Chemin d'une série Komga → segments (« file:/a/b » ou « C:\\a\\b » acceptés)."""
+    path = (url or "").replace("\\", "/")
+    if path.startswith("file:"):
+        path = unquote(path[5:])
+    return [seg for seg in path.split("/") if seg]
+
+
 def find_in(series: list[dict], row: dict) -> dict | None:
-    """Correspondance par nom de dossier (Komga nomme la série d'après son dossier),
-    puis par titre normalisé en secours (si la série a été renommée dans Komga)."""
+    """Retrouve la série Komga d'une demande.
+
+    1. Par chemin : Deluge écrit dans <racine>/<dossier de la série>, mais un torrent
+       à plusieurs fichiers y crée son propre sous-dossier (« One Piece T01-T20 FR CBZ »)
+       et Komga nomme la série d'après ce sous-dossier. On cherche donc toute série
+       dont le chemin passe par <dossier de la série>, la plus proche d'abord.
+    2. Par nom de dossier (torrent à un seul fichier).
+    3. Par titre normalisé, en secours (série renommée dans Komga).
+    """
     folder = row["folder_name"].casefold()
+    under: list[tuple[int, dict]] = []
+    for s in series:
+        segs = [seg.casefold() for seg in _path_segments(s.get("url", ""))]
+        if folder in segs:
+            depth = len(segs) - 1 - segs[::-1].index(folder)  # niveaux sous le dossier
+            under.append((depth, s))
+    if under:
+        return min(under, key=lambda t: (t[0], t[1].get("url", "")))[1]
     for s in series:
         if s["name"].casefold() == folder:
             return s

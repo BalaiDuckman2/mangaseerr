@@ -220,6 +220,34 @@ async def test_komga_series_not_found_after_retries(client, mock, deluge, komga)
     assert komga.scans == ["lib1", "lib1"]
 
 
+async def test_komga_series_found_in_torrent_subfolder(client, mock, deluge, komga):
+    """Torrent à plusieurs fichiers : Deluge crée son propre sous-dossier et Komga
+    nomme la série d'après lui. On la retrouve par son chemin, pas par son nom."""
+    await associate(client)
+    r, ih = await send_one(client, mock)
+    assert deluge.torrents[ih]["move_completed"] is False
+    deluge.finish(ih)
+    komga.add_series("Autre série", id_="ks0", url="/data/manga/Autre série")
+    komga.add_series("[Team] One Piece T01-T20 FR CBZ", id_="ks7",
+                     url="/data/manga/One Piece (FR)/[Team] One Piece T01-T20 FR CBZ")
+    await komga_sync.tick(client.ctx)  # scan
+    await komga_sync.tick(client.ctx)  # vérification
+    row = (await client.get("/api/requests")).json()["active"][0]
+    assert row["status"] == "available" and row["komga_url"].endswith("/series/ks7")
+
+
+def test_find_in_by_path_variants():
+    row = {"folder_name": "Re - Zero", "title": "Re:Zero", "title_main": None, "title_fr": None}
+    vol = {"id": "v", "name": "Vol 01", "title": "Vol 01", "alt_titles": [],
+           "url": "file:/data/manga/Re%20-%20Zero/Pack/Vol%2001"}
+    pack = {"id": "p", "name": "Pack", "title": "Pack", "alt_titles": [],
+            "url": "D:\\Manga\\Re - Zero\\Pack"}
+    other = {"id": "o", "name": "Re - Zero Ex", "title": "x", "alt_titles": [], "url": "/data/manga/Re - Zero Ex"}
+    assert komga_sync.find_in([other, vol, pack], row)["id"] == "p"  # le plus proche du dossier
+    assert komga_sync.find_in([other, vol], row)["id"] == "v"
+    assert komga_sync.find_in([other], row) is None
+
+
 async def test_komga_library_suggestions(client, mock, komga):
     data = (await client.get("/api/komga/libraries")).json()
     root = (await client.get("/api/roots")).json()[0]

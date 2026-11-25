@@ -3,7 +3,7 @@
 # les variables dans « Environment variables » (voir deploy/DEPLOIEMENT.md).
 services:
   mangaseerr:
-    image: balaiduckman2/mangaseerr:0.3.2
+    image: balaiduckman2/mangaseerr:0.3.3
     container_name: mangaseerr
     user: "0:0"
     restart: unless-stopped
