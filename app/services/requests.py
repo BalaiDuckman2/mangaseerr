@@ -115,7 +115,12 @@ async def dispatch(ctx: Context, series: SeriesRef, root: dict, result: TorrentR
 
         dest = paths.destination(root["path"], series.folder_name)
         filename = (torrent_name(payload) if kind == "file" else None) or f"{series.folder_name}.torrent"
-        torrent_id = await ctx.deluge.add_torrent(kind, payload, filename, {"download_location": dest})
+        torrent_id = await ctx.deluge.add_torrent(kind, payload, filename, {
+            "download_location": dest,
+            # Deluge est partagé (Sonarr) : si « déplacer une fois terminé » est actif
+            # par défaut, les fichiers partiraient ailleurs et Komga ne les verrait jamais.
+            "move_completed": False,
+        })
         infohash = (torrent_id or computed or known_hash or "").lower() or None
         if torrent_id and ctx.settings.deluge_label:
             await ctx.deluge.apply_label(torrent_id, ctx.settings.deluge_label)

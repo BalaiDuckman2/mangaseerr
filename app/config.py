@@ -36,7 +36,7 @@ class Settings:
     # Réglages internes (surchargés dans les tests)
     watch_interval: float = 60.0
     nightly_delay: float = 15.0
-    komga_max_checks: int = 10
+    komga_max_checks: int = 30  # ~30 min : un gros scan Komga peut être long
     mangadex_url: str = "https://api.mangadex.org"
     mangadex_uploads_url: str = "https://uploads.mangadex.org"
     anilist_url: str = "https://graphql.anilist.co"

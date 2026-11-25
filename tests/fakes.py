@@ -224,6 +224,7 @@ class FakeDeluge:
             self.torrents[ih] = {"name": "t", "state": "Downloading", "progress": 12.5, "is_finished": False,
                                  "download_payload_rate": 1024, "eta": 600, "total_size": 1, "total_done": 0,
                                  "save_path": opts.get("download_location"), "label": None,
+                                 "move_completed": opts.get("move_completed"),
                                  "num_seeds": 3, "num_peers": 1, "total_seeds": 5, "total_peers": 2}
             return ok(ih)
         if method == "core.get_enabled_plugins":
@@ -255,8 +256,8 @@ class FakeKomga:
         self.pending: list[tuple[int, dict]] = []  # (listes avant apparition, série)
         self.scans: list[str] = []
 
-    def add_series(self, name, id_="ks1", library="lib1", title=None, after_lists=0):
-        s = {"id": id_, "name": name, "libraryId": library,
+    def add_series(self, name, id_="ks1", library="lib1", title=None, after_lists=0, url=None):
+        s = {"id": id_, "name": name, "libraryId": library, "url": url or "",
              "metadata": {"title": title or name, "alternateTitles": []}}
         if after_lists:
             self.pending.append((after_lists, s))
