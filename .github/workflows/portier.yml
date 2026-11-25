@@ -1,0 +1,65 @@
+# Portier (launcher de ports natifs pour Android, dossier recomp-android/).
+# À chaque push ou PR qui touche recomp-android/ : tests + APK téléchargeable dans les artefacts.
+# Publier une version : pousser un tag « portier-v<versionName> » (ex. portier-v0.1.0) ;
+# l'APK est alors joint à une release GitHub.
+name: Portier
+
+on:
+  push:
+    branches: [main]
+    tags: ["portier-v*"]
+    paths: ["recomp-android/**", ".github/workflows/portier.yml"]
+  pull_request:
+    paths: ["recomp-android/**", ".github/workflows/portier.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: recomp-android
+    outputs:
+      version: ${{ steps.nom.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Tests
+        run: ./gradlew --no-daemon testDebugUnitTest
+      - name: APK
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Nom de l'APK
+        id: nom
+        run: |
+          version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          cp app/build/outputs/apk/release/app-release.apk "Portier-$version.apk"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Portier-${{ steps.nom.outputs.version }}
+          path: recomp-android/Portier-${{ steps.nom.outputs.version }}.apk
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/portier-v')
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Le tag correspond à la version du code
+        run: test "${GITHUB_REF_NAME#portier-v}" = "${{ needs.apk.outputs.version }}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: Portier-${{ needs.apk.outputs.version }}
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Portier ${{ needs.apk.outputs.version }}
+          files: Portier-${{ needs.apk.outputs.version }}.apk

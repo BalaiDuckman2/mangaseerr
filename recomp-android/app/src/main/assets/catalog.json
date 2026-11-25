@@ -1,0 +1,305 @@
+{
+ "version": 1,
+ "ports": [
+  {
+   "id": "soh",
+   "title": "Ship of Harkinian",
+   "game": "The Legend of Zelda: Ocarina of Time",
+   "console": "n64",
+   "repo": "Waterdish/Shipwright-Android",
+   "status": "verified",
+   "match": [
+    "CZL",
+    "NZL"
+   ],
+   "rom": "ROM N64 d'Ocarina of Time (plusieurs versions acceptées, voir le README du port).",
+   "setup": "Au premier lancement, le port te demande ta ROM et en extrait les données du jeu."
+  },
+  {
+   "id": "2ship",
+   "title": "2 Ship 2 Harkinian",
+   "game": "The Legend of Zelda: Majora's Mask",
+   "console": "n64",
+   "repo": "linkzenic/2ship2harkinian-Android",
+   "status": "verified",
+   "match": [
+    "NZS"
+   ],
+   "rom": "ROM N64 de Majora's Mask US.",
+   "setup": "Au premier lancement, le port te demande ta ROM et en extrait les données du jeu."
+  },
+  {
+   "id": "zelda64recomp",
+   "title": "Zelda 64: Recompiled",
+   "game": "The Legend of Zelda: Majora's Mask",
+   "console": "n64",
+   "repo": "linkzenic/Zelda64Recomp-Android",
+   "status": "experimental",
+   "match": [
+    "NZS"
+   ],
+   "rom": "ROM N64 de Majora's Mask US.",
+   "setup": "Recompilation statique : le port te demande ta ROM au premier lancement."
+  },
+  {
+   "id": "ghostship",
+   "title": "Ghostship",
+   "game": "Super Mario 64",
+   "console": "n64",
+   "repo": "izzy2lost/Ghostship",
+   "status": "verified",
+   "match": [
+    "NSM"
+   ],
+   "rom": "ROM N64 de Super Mario 64 (US de préférence).",
+   "setup": "Le port te demande ta ROM au premier lancement."
+  },
+  {
+   "id": "starship",
+   "title": "Starship",
+   "game": "Star Fox 64",
+   "console": "n64",
+   "repo": "izzy2lost/Starship",
+   "status": "verified",
+   "match": [
+    "NFX"
+   ],
+   "rom": "ROM N64 de Star Fox 64 US 1.0 ou 1.1, au format .z64.",
+   "setup": "Au premier lancement, choisis ta ROM dans le sélecteur de fichiers Android."
+  },
+  {
+   "id": "spaghettikart",
+   "title": "SpaghettiKart",
+   "game": "Mario Kart 64",
+   "console": "n64",
+   "repo": "izzy2lost/SpaghettiKart",
+   "status": "verified",
+   "match": [
+    "NKT"
+   ],
+   "rom": "ROM N64 de Mario Kart 64 (US de préférence).",
+   "setup": "Depuis la 2.0, la conversion de la ROM se fait directement dans l'app au premier lancement."
+  },
+  {
+   "id": "perfectdark",
+   "title": "Perfect Dark",
+   "game": "Perfect Dark",
+   "console": "n64",
+   "repo": "izzy2lost/perfect_dark",
+   "status": "verified",
+   "match": [
+    "NPD"
+   ],
+   "rom": "ROM N64 de Perfect Dark NTSC 1.1 (recommandée) ou NTSC 1.0. Le nom du fichier n'a pas d'importance, son contenu doit correspondre.",
+   "setup": "Au premier lancement, le port te demande ta ROM.",
+   "package": "com.perfectdark.port"
+  },
+  {
+   "id": "battleship",
+   "title": "BattleShip",
+   "game": "Super Smash Bros.",
+   "console": "n64",
+   "repo": "JRickey/BattleShip",
+   "status": "verified",
+   "match": [
+    "NAL"
+   ],
+   "rom": "ROM N64 de Super Smash Bros. (US de préférence).",
+   "setup": "Le port te demande ta ROM au premier lancement."
+  },
+  {
+   "id": "banjo",
+   "title": "Banjo Recompiled",
+   "game": "Banjo-Kazooie",
+   "console": "n64",
+   "repo": "AurelioB/BanjoRecomp-Android",
+   "status": "verified",
+   "match": [
+    "NBK"
+   ],
+   "rom": "ROM N64 de Banjo-Kazooie US.",
+   "setup": "Recompilation statique : le port te demande ta ROM au premier lancement. Gère le double écran.",
+   "package": "com.aure.banjorecomp"
+  },
+  {
+   "id": "dk64",
+   "title": "DK64: Recompiled",
+   "game": "Donkey Kong 64",
+   "console": "n64",
+   "repo": "deivid22srk/dk64-recomp-android",
+   "status": "experimental",
+   "match": [
+    "NDO"
+   ],
+   "rom": "ROM N64 de Donkey Kong 64 NTSC-U 1.0.",
+   "setup": "Au premier lancement, choisis ta ROM dans l'app."
+  },
+  {
+   "id": "goemon64",
+   "title": "Goemon 64 Recompiled",
+   "game": "Mystical Ninja Starring Goemon",
+   "console": "n64",
+   "repo": "ogdanimal/Goemon64Recomp-Android",
+   "status": "verified",
+   "match": [
+    "GOEMON",
+    "MYSTICAL NINJA"
+   ],
+   "rom": "ROM N64 nord-américaine de Mystical Ninja Starring Goemon.",
+   "setup": "Au premier lancement, importe ta ROM avec le sélecteur de fichiers Android.",
+   "package": "com.ogdanimal.goemon64"
+  },
+  {
+   "id": "hm64",
+   "title": "Harvest Moon 64 Recompiled",
+   "game": "Harvest Moon 64",
+   "console": "n64",
+   "repo": "igawa6/HarvestMoon64Recomp",
+   "status": "verified",
+   "match": [
+    "HARVEST"
+   ],
+   "rom": "ROM N64 de Harvest Moon 64 US.",
+   "setup": "Le port te demande ta ROM au premier lancement. Gère le double écran."
+  },
+  {
+   "id": "cvlod",
+   "title": "Legacy of Darkness Recompiled",
+   "game": "Castlevania: Legacy of Darkness",
+   "console": "n64",
+   "repo": "sergiomanzur/cvlod_recomp",
+   "status": "verified",
+   "match": [
+    "CASTLEVANIA"
+   ],
+   "rom": "ROM N64 de Castlevania: Legacy of Darkness (USA).",
+   "setup": "Bouton « Select ROM » dans l'app : la ROM est copiée dans le stockage privé du port."
+  },
+  {
+   "id": "zelda3",
+   "title": "zelda3",
+   "game": "The Legend of Zelda: A Link to the Past",
+   "console": "snes",
+   "repo": "samyost1/zelda3-android",
+   "status": "verified",
+   "match": [
+    "ZELDA"
+   ],
+   "rom": "ROM Super Nintendo de A Link to the Past (US).",
+   "setup": "Au premier lancement, choisis ta ROM dans l'app. Gère le double écran.",
+   "package": "com.dishii.zelda3"
+  },
+  {
+   "id": "supermetroid",
+   "title": "Super Metroid natif",
+   "game": "Super Metroid",
+   "console": "snes",
+   "repo": "Raekwon1603/super_metroid-android",
+   "status": "verified",
+   "match": [
+    "METROID"
+   ],
+   "rom": "ROM Super Nintendo de Super Metroid (Japan, USA), en .smc ou .sfc.",
+   "setup": "Au premier lancement, choisis ta ROM dans l'app. Gère le double écran."
+  },
+  {
+   "id": "tmc",
+   "title": "The Minish Cap natif",
+   "game": "The Legend of Zelda: The Minish Cap",
+   "console": "gba",
+   "repo": "samyost1/tmc-android",
+   "status": "experimental",
+   "match": [
+    "BZME"
+   ],
+   "rom": "ROM Game Boy Advance de The Minish Cap (USA).",
+   "setup": "Au premier lancement, choisis ta ROM dans l'app ; une ROM non reconnue te ramène au sélecteur."
+  },
+  {
+   "id": "gen1",
+   "title": "gen1recomp",
+   "game": "Pokémon Rouge / Bleu",
+   "console": "gb",
+   "repo": "bryanthaboi/gen1recomp",
+   "status": "verified",
+   "match": [
+    "POKEMON RED",
+    "POKEMON BLUE"
+   ],
+   "rom": "ROM Game Boy de Pokémon Red ou Blue.",
+   "setup": "Le port te demande ta ROM au premier lancement.",
+   "package": "com.bryanthaboi.pokemonredblue"
+  },
+  {
+   "id": "gen2",
+   "title": "Gen2Recomped",
+   "game": "Pokémon Or / Argent",
+   "console": "gbc",
+   "repo": "UNDERdecoded/Gen2Recomped",
+   "status": "verified",
+   "match": [
+    "POKEMON_GLD",
+    "POKEMON_SLV",
+    "POKEMON GOLD",
+    "POKEMON SILVER"
+   ],
+   "rom": "ROM Game Boy Color de Pokémon Gold ou Silver.",
+   "setup": "Le port te demande ta ROM au premier lancement. L'APK pèse environ 130 Mo."
+  },
+  {
+   "id": "ctr",
+   "title": "CTR-native",
+   "game": "Crash Team Racing",
+   "console": "ps1",
+   "repo": "Simon358/ctr-native-android",
+   "status": "verified",
+   "match": [],
+   "rom": "Image disque PS1 de Crash Team Racing (US), en .bin.",
+   "setup": "Choisis le .bin dans le sélecteur de fichiers : l'app le copie dans son dossier de données."
+  },
+  {
+   "id": "sotn",
+   "title": "Symphony Recompiled",
+   "game": "Castlevania: Symphony of the Night",
+   "console": "ps1",
+   "repo": "sergiomanzur/SymphonyRecomp",
+   "status": "verified",
+   "match": [],
+   "rom": "Disque PS1 nord-américain : le .cue et ses deux pistes .bin. Prévoir environ 600 Mo libres.",
+   "setup": "Au premier lancement, sélectionne le .cue et les deux .bin en même temps."
+  },
+  {
+   "id": "silenthill",
+   "title": "Silent Hill decomp",
+   "game": "Silent Hill",
+   "console": "ps1",
+   "repo": "SlickAmogus/silent-hill-decomp",
+   "status": "experimental",
+   "match": [],
+   "rom": "Image disque PS1 de Silent Hill (USA) en .bin, présente sur l'appareil.",
+   "setup": "Bêta multiplateforme : lis les notes de version pour l'emplacement attendu sur Android."
+  },
+  {
+   "id": "crash",
+   "title": "Crash Bandicoot Launcher",
+   "game": "Crash Bandicoot",
+   "console": "ps1",
+   "repo": "Matteo842/CrashBandicoot-Launcher",
+   "status": "verified",
+   "match": [],
+   "rom": "Ton disque PS1 de Crash Bandicoot.",
+   "setup": "L'APK contient le launcher et le moteur ; lis les notes de version pour le fichier attendu."
+  },
+  {
+   "id": "goldeneye",
+   "title": "GoldenEye Recompiled",
+   "game": "GoldenEye 007 (XBLA)",
+   "console": "xbla",
+   "repo": "jeffory/GoldenEye-Recomp",
+   "status": "experimental",
+   "match": [],
+   "rom": "Les données de ta version Xbox Live Arcade de GoldenEye 007 (pas la ROM N64).",
+   "setup": "Au premier lancement, sélectionne le dossier du jeu. Demande un GPU Adreno (c'est le cas du Thor)."
+  }
+ ]
+}
