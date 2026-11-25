@@ -184,6 +184,8 @@ Au premier démarrage : si `root_folders` est vide → insertion de `DELUGE_DOWN
 
 ## 10. Décisions prises pendant l'implémentation
 
+- 0.3.6 : un passage de surveillance lit chaque bibliothèque Komga une seule fois (`KomgaView`). Une série devenue disponible reçoit le titre de la demande dans Komga, verrouillé (`komga_titled` : 1 fait ou verrouillé à la main, -1 clé sans droit d'écriture ; rattrapage toutes les 30 min). Toutes les 30 min, la corbeille Komga des bibliothèques associées est vidée (séries `deleted`), sauf si plus de max(3, 10 %) des séries ont disparu ; les demandes disponibles liées sont retirées et leur torrent retiré de Deluge (sans fichiers). La relance nocturne scanne chaque bibliothèque associée. Un remplacement retire l'ancien torrent de Deluge avec ses fichiers (sauf même nom de torrent). `DELETE /api/requests/{id}?files=true` supprime torrents et fichiers (Deluge, sinon `DELETE /api/v1/series/{id}/file` de Komga) puis scanne. Table `request_events` : historique d'une demande, renvoyé par `GET /api/requests/{id}` (`events`). Chaque migration SQLite tourne dans une transaction. `TRUST_PROXY` active les en-têtes X-Forwarded-* d'uvicorn.
+
 - Komga : `POST /api/v1/series/list?unpaged=true` (repli `GET /api/v1/series` si 404/405). La confirmation après scan liste les séries de la bibliothèque et compare le nom du dossier, puis le titre normalisé.
 - VOSTFR sur indexeur français : reste « VF » (indexeur) mais la pénalité vidéo l'empêche de passer le seuil.
 - « Récemment ajoutés » : filtre `hasAvailableChapters=true`.
