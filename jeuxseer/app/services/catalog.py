@@ -1,6 +1,8 @@
 """Catalogue IGDB : découverte, recherche, fiche, annotés avec l'état des demandes."""
 from __future__ import annotations
 
+import asyncio
+import re
 import time
 from datetime import UTC, datetime
 
@@ -117,6 +119,25 @@ def _escape(q: str) -> str:
     return q.replace("\\", " ").replace('"', " ").strip()
 
 
+def _norm(text: str) -> str:
+    return " ".join(re.sub(r"[^\w]+", " ", (text or "").lower()).split())
+
+
+def _search_rank(g: dict, q: str, words: list[str]) -> tuple:
+    """Titre exact, puis début de titre, puis tous les mots présents ; à égalité, le plus connu."""
+    name = _norm(g.get("name", ""))
+    bare = name[4:] if name.startswith("the ") else name
+    if q in (name, bare):
+        tier = 0
+    elif name.startswith(q) or bare.startswith(q):
+        tier = 1
+    elif all(w in name for w in words):
+        tier = 2
+    else:
+        tier = 3
+    return (tier, -(g.get("total_rating_count") or 0))
+
+
 async def search(ctx: Context, q: str, platform: str | None = None) -> dict:
     q = _escape(q)
     if not q:
@@ -127,9 +148,24 @@ async def search(ctx: Context, q: str, platform: str | None = None) -> dict:
     cache_key = (q.lower(), platform)
     raw = ctx.search_cache.get(cache_key)
     if raw is None:
-        body = (f'search "{q}"; fields {CARD_FIELDS},themes; where {_platform_filter(ctx, p)} '
-                f"& themes != ({ADULT_THEME}) & version_parent = null & game_type = {GAME_TYPES}; limit 40;")
-        raw = await ctx.igdb.query("games", body)
+        where = (f"{_platform_filter(ctx, p)} & themes != ({ADULT_THEME}) "
+                 f"& version_parent = null & game_type = {GAME_TYPES}")
+        fields = f"fields {CARD_FIELDS},themes"
+        # 1) recherche plein texte d'IGDB (mots entiers, titres alternatifs)
+        # 2) chaque mot tapé comme sous-chaîne du titre, triée par popularité :
+        #    « zelda », « zelda breath » ou « breath o » trouvent Breath of the Wild.
+        words = _norm(q).split()[:6]
+        queries = [ctx.igdb.query("games", f'search "{q}"; {fields}; where {where}; limit 50;')]
+        if words:
+            contains = " & ".join(f'name ~ *"{w}"*' for w in words)
+            queries.append(ctx.igdb.query(
+                "games", f"{fields}; where {where} & {contains}; sort total_rating_count desc; limit 50;"))
+        merged: dict[int, dict] = {}
+        for rows in await asyncio.gather(*queries):
+            for g in rows:
+                merged.setdefault(g["id"], g)
+        norm_q = " ".join(words)
+        raw = sorted(merged.values(), key=lambda g: _search_rank(g, norm_q, words))[:40]
         ctx.search_cache.set(cache_key, raw)
     return {"query": q, "items": await annotate(ctx, [card(ctx, g) for g in raw if not _adult(g)])}
 

@@ -38,8 +38,23 @@ async def test_discover_and_search(client, igdb):
     assert r.json()["error"]["code"] == "PLATFORM_UNKNOWN"
 
     r = await client.get("/api/search", params={"q": 'zelda "64'})
-    assert r.status_code == 200 and 'search "zelda  64"' in igdb.bodies[-1]
+    assert r.status_code == 200
+    assert any('search "zelda  64"' in b for b in igdb.bodies[-2:])
+    assert any('name ~ *"zelda"* & name ~ *"64"*' in b for b in igdb.bodies[-2:])
     assert igdb.tokens == 1  # jeton Twitch réutilisé
+
+
+async def test_search_partial_title_ranked_by_popularity(client, mock):
+    fakes.mock_igdb(
+        mock,
+        fakes.game(id_=1, name="Zelda Fan Remake", total_rating_count=3),
+        fakes.game(id_=2, name="The Legend of Zelda: Breath of the Wild", total_rating_count=4000),
+        fakes.game(id_=3, name="Breath of Fire", total_rating_count=300),
+    )
+    items = (await client.get("/api/search", params={"q": "zelda breath"})).json()["items"]
+    assert items[0]["title"] == "The Legend of Zelda: Breath of the Wild"
+    items = (await client.get("/api/search", params={"q": "breath of"})).json()["items"]
+    assert [i["title"] for i in items][:2] == ["Breath of Fire", "The Legend of Zelda: Breath of the Wild"]
 
 
 async def test_game_detail(client, igdb):
