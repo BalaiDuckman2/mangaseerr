@@ -101,6 +101,19 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE requests ADD COLUMN content_name TEXT;
     """,
+    # v8 : titre de la série posé dans Komga (1 = fait ou titre verrouillé à la main, -1 = refusé)
+    #      + historique des demandes
+    """
+    ALTER TABLE requests ADD COLUMN komga_titled INTEGER;
+    CREATE TABLE request_events (
+      id          INTEGER PRIMARY KEY,
+      request_id  INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+      at          TEXT NOT NULL,
+      kind        TEXT NOT NULL,
+      message     TEXT NOT NULL
+    );
+    CREATE INDEX request_events_request ON request_events(request_id, id);
+    """,
 ]
 
 
@@ -133,13 +146,13 @@ class Database:
         version = int(row["value"]) if row else 0
         for i, script in enumerate(MIGRATIONS[version:], start=version + 1):
             log.info("Migration du schéma SQLite vers v%d", i)
-            await self.conn.executescript(script)
-            await self.conn.execute(
-                "INSERT INTO meta(key, value) VALUES('schema_version', ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (str(i),),
+            # Une seule transaction par migration (script + numéro de version) : un arrêt
+            # au milieu ne laisse pas une migration à moitié faite, impossible à rejouer.
+            await self.conn.executescript(
+                "BEGIN;\n" + script
+                + f"\nINSERT INTO meta(key, value) VALUES('schema_version', '{i}') "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value;\nCOMMIT;"
             )
-            await self.conn.commit()
 
     async def fetchone(self, sql: str, params: tuple | list = ()) -> dict | None:
         assert self.conn
@@ -216,6 +229,24 @@ class Database:
         cols = ", ".join(fields)
         marks = ", ".join("?" * len(fields))
         return await self.execute(f"INSERT INTO requests({cols}) VALUES({marks})", tuple(fields.values()))
+
+    async def add_event(self, request_id: int, kind: str, message: str, *, dedupe: bool = False) -> None:
+        """Ajoute une ligne à l'historique d'une demande. `dedupe` : ignorée si identique
+        à la dernière (relance nocturne qui échoue chaque nuit pour la même raison)."""
+        if dedupe:
+            last = await self.fetchone(
+                "SELECT kind, message FROM request_events WHERE request_id = ? ORDER BY id DESC LIMIT 1",
+                (request_id,))
+            if last and last["kind"] == kind and last["message"] == message:
+                return
+        await self.execute("INSERT INTO request_events(request_id, at, kind, message) VALUES(?, ?, ?, ?)",
+                           (request_id, now_iso(), kind, message))
+
+    async def events(self, request_id: int, limit: int = 50) -> list[dict]:
+        rows = await self.fetchall(
+            "SELECT at, kind, message FROM request_events WHERE request_id = ? ORDER BY id DESC LIMIT ?",
+            (request_id, limit))
+        return rows
 
     async def delete_request(self, request_id: int) -> bool:
         assert self.conn

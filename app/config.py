@@ -30,6 +30,8 @@ class Settings:
     # Heures sans aucun octet reçu avant de déclarer un téléchargement bloqué (0 = jamais)
     stall_hours: float = 6.0
     port: int = 8080
+    # Derrière un reverse proxy : lire l'IP réelle et le HTTPS dans X-Forwarded-For / -Proto
+    trust_proxy: bool = False
     log_level: str = "INFO"
     tz: str = "Europe/Paris"
     data_dir: str = "/data"
@@ -70,6 +72,7 @@ class Settings:
             "AUTO_MIN_SEEDERS": str(self.auto_min_seeders),
             "AUTO_SEARCH_HOUR": f"{self.auto_search_hour} h",
             "STALL_TIMEOUT_HOURS": f"{self.stall_hours:g} h" if self.stall_hours else "(désactivé)",
+            "TRUST_PROXY": "oui" if self.trust_proxy else "non",
             "TZ": self.tz,
             "LOG_LEVEL": self.log_level,
         }
@@ -144,6 +147,11 @@ def load_settings(env=None) -> Settings:
         errors.append("LOG_LEVEL doit valoir DEBUG, INFO, WARNING ou ERROR.")
         log_level = "INFO"
 
+    raw_proxy = env.get("TRUST_PROXY", "").strip().lower()
+    if raw_proxy not in ("", "true", "false", "1", "0", "yes", "no", "oui", "non"):
+        errors.append(f"TRUST_PROXY doit valoir true ou false (reçu « {raw_proxy} »).")
+    trust_proxy = raw_proxy in ("true", "1", "yes", "oui")
+
     settings = Settings(
         jackett_url=jackett_url,
         jackett_api_key=jackett_key,
@@ -162,6 +170,7 @@ def load_settings(env=None) -> Settings:
         auto_search_hour=_int(env, "AUTO_SEARCH_HOUR", 3, 0, 23, errors),
         stall_hours=float(_int(env, "STALL_TIMEOUT_HOURS", 6, 0, 720, errors)),
         port=_int(env, "PORT", 8080, 1, 65535, errors),
+        trust_proxy=trust_proxy,
         log_level=log_level,
         tz=tz,
         data_dir=env.get("DATA_DIR", "").strip() or "/data",

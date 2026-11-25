@@ -38,7 +38,7 @@ L'app est pensée pour la **VF uniquement** et les trackers français. Elle dét
 - Hors périmètre V1 : multi-utilisateur, comptes, validation des demandes, renommage, suivi des nouveaux tomes, comparaison tome par tome, notifications.
 - Contenu MangaDex filtré (safe, suggestive, erotica ; pas de pornographic).
 - Komga est optionnel : sans `KOMGA_URL`, toutes les fonctions Komga disparaissent sans erreur.
-- Retirer une demande ne supprime ni le torrent ni les fichiers dans Deluge.
+- Retirer une demande ne supprime ni le torrent ni les fichiers dans Deluge ; « Supprimer du disque » le fait, sur confirmation.
 
 ## Brand Commitments
 

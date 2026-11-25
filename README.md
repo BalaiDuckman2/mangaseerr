@@ -10,7 +10,11 @@ Mangaseerr est une application auto-hébergée dans l'esprit d'Overseerr/Radarr,
 
 Une série sans résultat fiable peut être mise **en attente** : sa recherche est relancée automatiquement chaque nuit, avec une requête modifiable depuis la fiche ou la page Demandes.
 
-Si un torrent disparaît de Deluge ou passe en erreur, « Remplacer le torrent » (fiche) ou « Chercher un autre torrent » (Demandes) permet d'en envoyer un autre pour la même demande. L'ancien torrent n'est pas supprimé de Deluge.
+Si un torrent disparaît de Deluge ou passe en erreur, « Remplacer le torrent » (fiche) ou « Chercher un autre torrent » (Demandes) permet d'en envoyer un autre pour la même demande. L'ancien torrent est retiré de Deluge avec ses fichiers partiels (gardés seulement s'il porte le même nom que le nouveau, qui peut les reprendre).
+
+Quand une série arrive dans Komga, Mangaseerr lui donne son titre (au lieu du nom du dossier du torrent) et le verrouille. Un titre déjà verrouillé à la main dans Komga est laissé tel quel. La clé API Komga doit appartenir à un compte administrateur.
+
+La fiche d'une série demandée montre l'**historique** de la demande : envoi, blocage, remplacement, scan, arrivée dans Komga, relances.
 
 ## Compte et sécurité
 
@@ -27,7 +31,7 @@ Si un torrent disparaît de Deluge ou passe en erreur, « Remplacer le torrent �
 
 - Contenu adulte exclu partout. `pornographic` n'est jamais demandé à MangaDex. MangaDex range aussi en `erotica` des seinen grand public (Berserk…) : un titre `erotica` n'est gardé que si AniList confirme qu'il n'est pas adulte (`isAdult: false`).
 
-> ⚠️ Mangaseerr reste prévu pour le **réseau local**. Pour l'exposer sur Internet, passez par un reverse proxy en HTTPS (le cookie est alors marqué `Secure` automatiquement), idéalement avec une authentification en plus (Authelia, Authentik…).
+> ⚠️ Mangaseerr reste prévu pour le **réseau local**. Pour l'exposer sur Internet, passez par un reverse proxy en HTTPS avec `TRUST_PROXY=true` (le cookie est alors marqué `Secure` automatiquement, et le blocage après 10 échecs vise l'IP du vrai client, pas celle du proxy), idéalement avec une authentification en plus (Authelia, Authentik…).
 
 ## Fonctionnement en bref
 
@@ -42,11 +46,16 @@ Si un torrent disparaît de Deluge ou passe en erreur, « Remplacer le torrent �
 | Destination | `<dossier racine>/<Titre de la série>/` : Deluge télécharge directement à cet endroit, Mangaseerr ne déplace aucun fichier |
 | Komga | Quand Deluge termine, Mangaseerr scanne la bibliothèque associée au dossier racine, puis confirme que la série est bien visible dans Komga |
 
-Retirer une demande de la liste **ne supprime ni le torrent ni les fichiers** dans Deluge.
+Deux façons d'enlever une demande :
+
+- **Retirer** l'enlève de la liste seulement : le torrent et les fichiers restent.
+- **Supprimer du disque** retire aussi ses torrents de Deluge avec leurs fichiers (ou demande à Komga de supprimer les fichiers si Deluge n'a plus le torrent), puis Komga oublie la série.
+
+Une série dont vous supprimez le dossier à la main disparaît aussi de Komga toute seule : chaque nuit, Mangaseerr scanne les bibliothèques associées, et toutes les 30 min il vide la corbeille Komga (les séries dont les fichiers ont disparu). Sécurité : si plus de 3 séries (et plus de 10 % de la bibliothèque) disparaissent d'un coup, par exemple un disque démonté, la corbeille n'est pas vidée et un avertissement part dans les logs.
 
 ## Installation (stack Portainer)
 
-> Le plus simple : l'image publiée `balaiduckman2/mangaseerr:0.3.5` et la stack [`deploy/portainer-stack.yml`](deploy/portainer-stack.yml). La procédure pas à pas est dans [`deploy/DEPLOIEMENT.md`](deploy/DEPLOIEMENT.md). La suite de cette section décrit la construction depuis les sources.
+> Le plus simple : l'image publiée `balaiduckman2/mangaseerr:0.3.6` et la stack [`deploy/portainer-stack.yml`](deploy/portainer-stack.yml). La procédure pas à pas est dans [`deploy/DEPLOIEMENT.md`](deploy/DEPLOIEMENT.md). La suite de cette section décrit la construction depuis les sources.
 
 ### 1. Préparer les services existants
 
@@ -152,5 +161,13 @@ Sans Python 3.12 en local, les tests tournent dans Docker :
 ```bash
 docker run --rm -v "$PWD:/src" -w /src python:3.12-slim sh -c "pip install -q -r requirements-dev.txt && pytest -q"
 ```
+
+Les tests tournent sur GitHub à chaque push et pull request (`.github/workflows/ci.yml`).
+
+### Publier une version
+
+1. Mettre la nouvelle version dans `app/__init__.py`, `Dockerfile` (`ARG VERSION`) et `deploy/portainer-stack.yml`.
+2. Une fois la PR fusionnée, créer le tag `v<version>` sur `main` (GitHub → Releases → « Draft a new release », ou `git tag v0.3.6 && git push origin v0.3.6`).
+3. GitHub construit l'image et la publie sur Docker Hub (`balaiduckman2/mangaseerr:<version>` et `:latest`). Il faut le secret `DOCKERHUB_TOKEN` dans le dépôt.
 
 Architecture : [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Les modules de détection et de score (`app/core/`) sont purs et testés sans I/O.

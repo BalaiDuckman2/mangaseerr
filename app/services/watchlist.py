@@ -29,6 +29,7 @@ async def add(ctx: Context, mangadex_id: str, root_id: int | None, query: str | 
             destination=paths.destination(root["path"], folder), status=WAITING,
             search_query=(query or "").strip() or torrents.default_query(series),
         )
+        await ctx.db.add_event(request_id, "waiting", "Mise en attente : recherche relancée chaque nuit")
     return await ctx.db.get_request(request_id)
 
 
@@ -63,6 +64,7 @@ async def run_one(ctx: Context, row: dict) -> bool:
         if best is None:
             summary = f"{len(ranked)} résultat{'s' if len(ranked) > 1 else ''}, aucun fiable ({reason})"
             await ctx.db.update_request(row["id"], last_search_at=now_iso(), last_search_result=summary)
+            await ctx.db.add_event(row["id"], "search", f"Relance : {summary}", dedupe=True)
             log.info("Relance « %s » : %s", row["title"], summary)
             return False
         root = await resolve_root(ctx, row["root_folder_id"])
@@ -74,6 +76,7 @@ async def run_one(ctx: Context, row: dict) -> bool:
         return True
     except AppError as exc:
         await ctx.db.update_request(row["id"], last_search_at=now_iso(), last_search_result=f"Échec : {exc.message}")
+        await ctx.db.add_event(row["id"], "search", f"Relance en échec : {exc.message}", dedupe=True)
         log.warning("Relance « %s » en échec : %s", row["title"], exc)
         return False
 

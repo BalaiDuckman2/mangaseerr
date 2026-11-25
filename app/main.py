@@ -142,8 +142,12 @@ def run() -> None:
     import uvicorn
 
     setup_logging(settings.log_level)
+    # Sans TRUST_PROXY, les en-têtes X-Forwarded-* sont ignorés : n'importe quel client
+    # pourrait sinon s'inventer une IP (et contourner le blocage après 10 échecs). Avec,
+    # derrière un reverse proxy, chaque client garde sa propre IP (sinon 10 échecs d'un
+    # seul bloquent tout le monde) et le cookie passe en Secure quand le proxy est en HTTPS.
     uvicorn.run(create_app(settings), host="0.0.0.0", port=settings.port, log_level=settings.log_level.lower(),
-                proxy_headers=False)
+                proxy_headers=settings.trust_proxy, forwarded_allow_ips="*" if settings.trust_proxy else None)
 
 
 if __name__ == "__main__":

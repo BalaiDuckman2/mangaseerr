@@ -523,10 +523,12 @@ async def test_stalled_download_replaced_automatically(client, mock, deluge, kom
     await stall(client, req_id)
     await komga_sync.tick(client.ctx)
     row = await client.ctx.db.get_request(req_id)
-    # bloqué → un autre torrent fiable a été envoyé, l'ancien mis en pause
+    # bloqué → un autre torrent fiable a été envoyé, l'ancien retiré de Deluge
     assert row["infohash"] == ih2 and row["status"] == "sent" and row["stalled_at"] is None
     assert json.loads(row["tried_hashes"]) == [ih1]
-    assert deluge.torrents[ih1]["state"] == "Paused" and ih2 in deluge.torrents
+    # l'ancien torrent est retiré de Deluge avec ses fichiers partiels
+    assert ih1 not in deluge.torrents and ih2 in deluge.torrents
+    assert [(h, data) for h, data, _ in deluge.removed] == [(ih1, True)]
     assert row["last_search_result"].startswith("Bloqué sans sources : remplacé par One Piece Intégrale")
 
 

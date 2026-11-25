@@ -197,7 +197,36 @@ async def dispatch(ctx: Context, series: SeriesRef, root: dict, result: TorrentR
                 request_id = await ctx.db.insert_request(mangadex_id=series.mangadex_id, **fields)
         except sqlite3.IntegrityError as exc:
             raise AppError("ALREADY_REQUESTED", detail=str(exc)) from exc
+        how = "automatiquement" if source == "auto" else "à Deluge"
+        if existing and existing["status"] != WAITING:
+            await ctx.db.add_event(request_id, "replaced", f"Torrent remplacé par {result.title}")
+            old = existing["infohash"]
+            if old and old != infohash:
+                await drop_old_torrent(ctx, old, existing.get("content_name"), infohash)
+        else:
+            await ctx.db.add_event(request_id, "sent", f"Envoyé {how} : {result.title}")
         return await ctx.db.get_request(request_id)
+
+
+async def drop_old_torrent(ctx: Context, old: str, old_name: str | None, new: str | None) -> None:
+    """Torrent remplacé : retiré de Deluge avec ses fichiers partiels, qui sinon
+    formeraient une deuxième série dans Komga.
+
+    Si l'ancien et le nouveau torrent portent le même nom, ils écrivent dans les mêmes
+    fichiers (Deluge peut reprendre les données déjà là) : on garde alors les fichiers."""
+    try:
+        statuses = await ctx.deluge.torrents_status([h for h in (old, new) if h])
+    except AppError as exc:  # le nouveau torrent est parti : ne pas faire échouer l'envoi
+        log.warning("Ancien torrent %s laissé dans Deluge : %s", old, exc.message)
+        return
+    if old not in statuses:
+        return  # déjà parti de Deluge (supprimé à la main, par Sonarr…)
+    old_name = statuses[old].get("name") or old_name
+    new_name = (statuses.get(new or "") or {}).get("name")
+    keep_files = bool(old_name and new_name and old_name == new_name)
+    if await ctx.deluge.remove(old, remove_data=not keep_files):
+        log.info("Ancien torrent retiré de Deluge%s : %s", " (fichiers gardés)" if keep_files else " avec ses fichiers",
+                 old_name or old)
 
 
 def tried_hashes(row: dict) -> list[str]:
@@ -206,6 +235,12 @@ def tried_hashes(row: dict) -> list[str]:
     except ValueError:
         return []
     return [h for h in data if isinstance(h, str)]
+
+
+def torrent_hashes(row: dict) -> list[str]:
+    """Torrent actuel de la demande, puis ceux qu'il a remplacés."""
+    out = [row["infohash"]] if row.get("infohash") else []
+    return out + [h for h in tried_hashes(row) if h not in out]
 
 
 # ---- suivi --------------------------------------------------------------------
@@ -259,6 +294,9 @@ def _parse(ts: str | None) -> datetime | None:
         return None
 
 
+PAUSE_REFRESH = timedelta(minutes=5)
+
+
 async def _track_progress(ctx: Context, row: dict, st: dict | None) -> None:
     """Détecte un téléchargement bloqué : Deluge le dit « Downloading » mais plus aucun
     octet n'arrive (aucun seeder joignable, magnet sans métadonnées…). Deluge ne signale
@@ -274,14 +312,20 @@ async def _track_progress(ctx: Context, row: dict, st: dict | None) -> None:
         fields = dict(done_bytes=done, progress_at=now, stalled_at=None)
     elif state != "downloading":
         # en pause, en file d'attente, en vérification : ce n'est pas un manque de sources,
-        # le chronomètre ne tourne pas.
-        fields = dict(progress_at=now)
+        # le chronomètre ne tourne pas. Il est recalé au plus toutes les 5 min (et non à
+        # chaque rafraîchissement de la page Demandes, toutes les 5 s).
+        since = _parse(row.get("progress_at"))
+        if since is None or datetime.fromisoformat(now) - since >= PAUSE_REFRESH:
+            fields = dict(progress_at=now)
     elif ctx.settings.stall_hours > 0 and not row.get("stalled_at"):
         since = _parse(row.get("progress_at"))
         if since is None:
             fields = dict(progress_at=now)
         elif datetime.fromisoformat(now) - since >= timedelta(hours=ctx.settings.stall_hours):
             fields = dict(stalled_at=now)
+            await ctx.db.add_event(row["id"], "stalled", (
+                ("Introuvable dans Deluge" if st is None else "En erreur dans Deluge") if lost
+                else "Bloqué : plus aucune donnée reçue") + f" depuis {ctx.settings.stall_hours:g} h")
             if lost:
                 log.warning("Torrent %s depuis %s : %s", "introuvable dans Deluge" if st is None else "en erreur",
                             row["progress_at"], row["title"])
@@ -310,6 +354,7 @@ async def apply_deluge_status(ctx: Context, rows: list[dict], statuses: dict[str
             await ctx.db.update_request(row["id"], status=COMPLETED, completed_at=now_iso(),
                                         content_name=st.get("name") or None)
             row["status"] = COMPLETED
+            await ctx.db.add_event(row["id"], "completed", "Téléchargement terminé")
             log.info("Téléchargement terminé : %s", row["title"])
             continue
         if row["status"] == SENT:
@@ -400,13 +445,46 @@ async def get_one(ctx: Context, request_id: int) -> dict:
         items, deluge_error = await _live_items(ctx, [row])
         item = items[0]
     return {**item, "root_folder_id": row["root_folder_id"], "deluge_error": deluge_error,
-            "komga_enabled": ctx.komga_enabled}
+            "komga_enabled": ctx.komga_enabled, "events": await ctx.db.events(request_id)}
 
 
-async def remove(ctx: Context, request_id: int) -> None:
-    """Retire de la liste uniquement : le torrent et les fichiers restent dans Deluge."""
+async def remove(ctx: Context, request_id: int, delete_files: bool = False) -> None:
+    """Retire la demande de la liste. Par défaut, le torrent et les fichiers restent.
+
+    `delete_files` : supprime aussi la série du disque. Les torrents de la demande
+    (actuel et remplacés) sont retirés de Deluge avec leurs fichiers ; si Deluge ne les
+    a plus mais que Komga connaît la série, Komga supprime ses fichiers. Un scan Komga
+    est ensuite demandé : la série part dans la corbeille, vidée automatiquement."""
+    row = await ctx.db.get_request(request_id)
+    if row is None:
+        raise AppError("REQUEST_NOT_FOUND")
+    if delete_files:
+        await _delete_files(ctx, row)
     if not await ctx.db.delete_request(request_id):
         raise AppError("REQUEST_NOT_FOUND")
+
+
+async def _delete_files(ctx: Context, row: dict) -> None:
+    hashes = torrent_hashes(row)
+    present = await ctx.deluge.torrents_status(hashes) if hashes else {}
+    removed = False
+    for h in hashes:
+        if h in present:
+            removed = await ctx.deluge.remove(h, remove_data=True) or removed
+    log.info("« %s » supprimée : %d torrent(s) retiré(s) de Deluge avec leurs fichiers",
+             row["title"], sum(h in present for h in hashes))
+    if not ctx.komga_enabled:
+        return
+    root = await ctx.db.get_root(row["root_folder_id"])
+    library_id = (root or {}).get("komga_library_id")
+    try:
+        if not removed and row.get("komga_series_id"):
+            await ctx.komga.delete_series_files(row["komga_series_id"])
+            log.info("« %s » : fichiers supprimés par Komga (torrent absent de Deluge)", row["title"])
+        elif library_id:
+            await ctx.komga.scan(library_id)
+    except AppError as exc:
+        log.warning("Suppression de « %s » côté Komga incomplète : %s", row["title"], exc.message)
 
 
 async def clear_available(ctx: Context) -> int:

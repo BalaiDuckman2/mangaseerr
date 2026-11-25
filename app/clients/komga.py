@@ -43,6 +43,27 @@ class KomgaClient:
     async def scan(self, library_id: str) -> None:
         await self._req("POST", f"/api/v1/libraries/{library_id}/scan")
 
+    async def empty_trash(self, library_id: str) -> None:
+        """Retire de Komga les séries dont les fichiers ont disparu (marquées « supprimées »
+        par le dernier scan)."""
+        await self._req("POST", f"/api/v1/libraries/{library_id}/empty-trash")
+
+    async def series_title_lock(self, series_id: str) -> bool:
+        """True si le titre de la série est verrouillé dans Komga (modifié à la main)."""
+        resp = await self._req("GET", f"/api/v1/series/{series_id}")
+        return bool((resp.json().get("metadata") or {}).get("titleLock"))
+
+    async def set_series_title(self, series_id: str, title: str) -> None:
+        """Pose le titre (et le titre de tri) et les verrouille : un nouveau scan ne le
+        remplace plus par le nom du dossier du torrent."""
+        await self._req("PATCH", f"/api/v1/series/{series_id}/metadata", json={
+            "title": title, "titleLock": True, "titleSort": title, "titleSortLock": True,
+        })
+
+    async def delete_series_files(self, series_id: str) -> None:
+        """Supprime les fichiers de la série sur le disque, et la série de Komga."""
+        await self._req("DELETE", f"/api/v1/series/{series_id}/file")
+
     async def list_series(self, library_id: str | None = None) -> list[dict]:
         """Toutes les séries (d'une bibliothèque ou de toutes).
 

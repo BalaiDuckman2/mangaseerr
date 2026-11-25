@@ -25,7 +25,7 @@ export function renderRequests(focusId = null) {
   setupDone(sections.done);
   page.append(
     h("div", { class: "page-head" }, h("h1", { class: "disp" }, "Demandes")),
-    h("p", { class: "page-note" }, "Retirer une demande de cette liste ne supprime ni le torrent ni les fichiers dans Deluge."),
+    h("p", { class: "page-note" }, "« Retirer » enlève la demande de cette liste seulement. « Supprimer du disque » efface aussi le torrent, les fichiers et la série dans Komga."),
     sections.active.box, sections.done.box, sections.waiting.box);
 
   const rows = new Map(); // id -> { node, section, sig, liveSig, live }
@@ -211,7 +211,7 @@ function activeRow(it, komgaEnabled, live, changed) {
     }));
     actions.append(scan);
   }
-  actions.append(removeButton(it, changed));
+  actions.append(removeButton(it, changed), deleteFilesButton(it, changed));
   return h("article", { class: "req", dataset: { id: it.id } },
     h("a", { href: `#/series/${it.mangadex_id}`, "aria-hidden": "true", tabindex: "-1" }, thumb(it)),
     h("div", {},
@@ -228,6 +228,17 @@ function removeButton(it, changed) {
   return confirmButton("Retirer", "Confirmer le retrait", async () => {
     try { await api(`/requests/${it.id}`, { method: "DELETE" }); changed(); }
     catch (e) { toast(e.message, "error"); }
+  });
+}
+
+// Suppression complète : torrent(s) et fichiers dans Deluge, série dans Komga.
+function deleteFilesButton(it, changed) {
+  return confirmButton("Supprimer du disque", "Confirmer : tout effacer", async () => {
+    try {
+      await api(`/requests/${it.id}?files=true`, { method: "DELETE" });
+      toast(`« ${it.title} » supprimée du disque.`, "ok");
+      changed();
+    } catch (e) { toast(e.message, "error"); }
   });
 }
 
