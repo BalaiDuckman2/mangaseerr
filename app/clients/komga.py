@@ -70,6 +70,7 @@ class KomgaClient:
                     "title": meta.get("title") or s.get("name", ""),
                     "library_id": s.get("libraryId"),
                     "url": s.get("url") or "",
+                    "deleted": bool(s.get("deleted")),
                     "alt_titles": [a.get("title", "") for a in meta.get("alternateTitles") or []],
                 }
             )

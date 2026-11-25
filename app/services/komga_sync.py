@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from urllib.parse import unquote
 
 from ..context import Context
@@ -12,6 +13,10 @@ from . import komga_index, stalls
 from .requests import apply_deluge_status
 
 log = logging.getLogger(__name__)
+
+# Les demandes restées « introuvables » sont revérifiées (sans nouveau scan) toutes les 30 min.
+RETRY_NOT_FOUND_SECONDS = 1800.0
+_last_retry = float("-inf")
 
 
 async def tick(ctx: Context) -> None:
@@ -30,12 +35,18 @@ async def tick(ctx: Context) -> None:
                     await stalls.replace(ctx, row)
     if not ctx.komga_enabled:
         return
+    global _last_retry
+    retry_due = time.monotonic() - _last_retry >= RETRY_NOT_FOUND_SECONDS
+    if retry_due:
+        _last_retry = time.monotonic()
     for row in await ctx.db.requests_by_status(COMPLETED, SCANNING):
         try:
             if row["status"] == COMPLETED and row["scan_requested_at"] is None:
                 await trigger_scan(ctx, row)
             elif row["status"] == SCANNING:
                 await check_scanned(ctx, row)
+            elif row["komga_error"] == "KOMGA_SERIES_NOT_FOUND" and retry_due:
+                await recheck_not_found(ctx, row)
         except AppError as exc:
             # Komga injoignable : on réessaiera au prochain passage.
             log.warning("Surveillance Komga « %s » : %s", row["title"], exc.message)
@@ -77,6 +88,7 @@ def find_in(series: list[dict], row: dict) -> dict | None:
     2. Par nom de dossier (torrent à un seul fichier).
     3. Par titre normalisé, en secours (série renommée dans Komga).
     """
+    series = [s for s in series if not s.get("deleted")]  # anciens dossiers disparus
     folder = row["folder_name"].casefold()
     under: list[tuple[int, dict]] = []
     for s in series:
@@ -113,6 +125,17 @@ async def check_scanned(ctx: Context, row: dict) -> bool:
     else:
         await ctx.db.update_request(row["id"], scan_checks=checks)
     return False
+
+
+async def recheck_not_found(ctx: Context, row: dict) -> None:
+    """Série déclarée introuvable : peut-être visible depuis (scan manuel, nouvelle
+    correspondance par chemin). On regarde, sans relancer de scan."""
+    root = await ctx.db.get_root(row["root_folder_id"])
+    found = find_in(await ctx.komga.list_series((root or {}).get("komga_library_id")), row)
+    if found:
+        await ctx.db.update_request(row["id"], status=AVAILABLE, komga_series_id=found["id"], komga_error=None)
+        komga_index.invalidate(ctx)
+        log.info("« %s » retrouvée dans Komga (%s)", row["title"], found["id"])
 
 
 async def scan_now(ctx: Context, request_id: int) -> dict:

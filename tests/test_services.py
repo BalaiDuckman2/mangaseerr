@@ -246,6 +246,24 @@ def test_find_in_by_path_variants():
     assert komga_sync.find_in([other, vol, pack], row)["id"] == "p"  # le plus proche du dossier
     assert komga_sync.find_in([other, vol], row)["id"] == "v"
     assert komga_sync.find_in([other], row) is None
+    assert komga_sync.find_in([dict(pack, deleted=True)], row) is None
+
+
+async def test_not_found_rechecked_without_new_scan(client, mock, deluge, komga, monkeypatch):
+    """Les demandes déjà en erreur sont retrouvées toutes seules (ex. après la mise à jour)."""
+    await associate(client)
+    r, ih = await send_one(client, mock)
+    deluge.finish(ih)
+    for _ in range(1 + client.ctx.settings.komga_max_checks):
+        await komga_sync.tick(client.ctx)
+    row = (await client.get("/api/requests")).json()["active"][0]
+    assert row["komga_error_code"] == "KOMGA_SERIES_NOT_FOUND"
+    komga.add_series("Pack", id_="ks5", url="/manga/One Piece (FR)/Pack")
+    monkeypatch.setattr(komga_sync, "_last_retry", float("-inf"))
+    await komga_sync.tick(client.ctx)
+    row = (await client.get("/api/requests")).json()["active"][0]
+    assert row["status"] == "available" and row["komga_url"].endswith("/series/ks5")
+    assert komga.scans == ["lib1"]
 
 
 async def test_komga_library_suggestions(client, mock, komga):
