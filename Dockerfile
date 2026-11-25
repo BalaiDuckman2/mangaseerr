@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 
-ARG VERSION=0.3.3
+ARG VERSION=0.3.4
 LABEL org.opencontainers.image.title="Mangaseerr" \
       org.opencontainers.image.description="Demandes de manga VF : MangaDex, Jackett, Deluge, Komga" \
       org.opencontainers.image.version="${VERSION}"

@@ -1,6 +1,6 @@
 # Déploiement de Mangaseerr sur le ZimaBoard
 
-Ce document s'adresse à **l'agent (Claude) qui tourne sur le NAS**, ou à toute personne qui déploie à la main. L'image est déjà publiée : `balaiduckman2/mangaseerr:0.3.3` (linux/amd64). Rien n'est à compiler sur le NAS.
+Ce document s'adresse à **l'agent (Claude) qui tourne sur le NAS**, ou à toute personne qui déploie à la main. L'image est déjà publiée : `balaiduckman2/mangaseerr:0.3.4` (linux/amd64). Rien n'est à compiler sur le NAS.
 
 ## Règles pour l'agent
 
@@ -107,7 +107,7 @@ Si le port 8080 est déjà pris sur le NAS (`ss -ltn | grep :8080`), choisir un 
 docker logs mangaseerr --tail 30
 ```
 
-On attend `Mangaseerr 0.3.3 démarré`. Une variable manquante arrête le conteneur avec un message qui la nomme.
+On attend `Mangaseerr 0.3.4 démarré`. Une variable manquante arrête le conteneur avec un message qui la nomme.
 
 ```bash
 docker inspect mangaseerr --format '{{.State.Health.Status}}'
@@ -145,5 +145,5 @@ Pour une nouvelle version, changer le tag `image:` dans la stack (ex. `0.1.1`) p
 | `JACKETT_BAD_KEY` | Clé recopiée avec une espace ou régénérée dans Jackett |
 | `DELUGE_NO_DAEMON` | Web UI sans hôte connecté (Connection Manager) |
 | `DELUGE_AUTH_FAILED` | Mot de passe de la Web UI, pas celui d'un compte du démon |
-| « Série introuvable dans Komga après le scan » | Depuis 0.3.3, la série est cherchée par chemin (sous-dossier du torrent compris) pendant ~30 min. Si l'erreur reste, Komga ne voit pas le dossier où Deluge a écrit (étape 2) ; corrigez, puis « Scanner maintenant » |
+| « Série introuvable dans Komga après le scan » | Depuis 0.3.3, la série est cherchée par chemin (sous-dossier du torrent compris) pendant ~30 min, puis un nouveau scan est demandé chaque nuit (0.3.4). Si l'erreur reste, Komga ne voit pas le dossier où Deluge a écrit (étape 2) ; corrigez, puis « Scanner maintenant » |
 | « Dossier racine non associé à une bibliothèque Komga » | Réglages → associer |
