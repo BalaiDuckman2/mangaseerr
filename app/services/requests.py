@@ -134,7 +134,7 @@ async def dispatch(ctx: Context, series: SeriesRef, root: dict, result: TorrentR
             size_bytes=result.size, sent_at=now_iso(), komga_error=None,
             # repart de zéro (après un remplacement, rien de l'ancien torrent ne subsiste)
             completed_at=None, scan_requested_at=None, scan_checks=0, komga_series_id=None,
-            done_bytes=None, progress_at=None, stalled_at=None,
+            done_bytes=None, progress_at=None, stalled_at=None, content_name=None,
             # torrents déjà essayés pour cette série : un remplacement automatique ne les reprend pas
             tried_hashes=json.dumps(tried) if tried else None,
         )
@@ -248,7 +248,10 @@ async def apply_deluge_status(ctx: Context, rows: list[dict], statuses: dict[str
             continue
         finished = st.get("is_finished") or (st.get("progress") or 0) >= 100
         if finished:
-            await ctx.db.update_request(row["id"], status=COMPLETED, completed_at=now_iso())
+            # Nom du torrent dans Deluge = sous-dossier créé dans <racine>/<série> s'il a
+            # plusieurs fichiers : sert à reconnaître SA série Komga (komga_sync.find_in).
+            await ctx.db.update_request(row["id"], status=COMPLETED, completed_at=now_iso(),
+                                        content_name=st.get("name") or None)
             row["status"] = COMPLETED
             log.info("Téléchargement terminé : %s", row["title"])
             continue

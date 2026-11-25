@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 
 from ..context import Context
+from ..core import paths
 from ..core.titles import normalize, title_keys
 from ..errors import AppError
 
@@ -21,6 +22,7 @@ async def get_index(ctx: Context) -> dict[str, str]:
         return cached
     try:
         series = await ctx.komga.list_series()
+        roots = {lib["id"]: lib.get("root") or "" for lib in await ctx.komga.libraries()}
     except AppError as exc:
         log.warning("Index Komga indisponible : %s", exc)
         ctx.komga_index.set(_KEY, {})  # évite de marteler Komga s'il est en panne
@@ -29,6 +31,16 @@ async def get_index(ctx: Context) -> dict[str, str]:
     for s in series:
         for t in (s["name"], s["title"], *s["alt_titles"]):
             key = normalize(t)
+            if key:
+                index.setdefault(key, s["id"])
+    # Une série téléchargée par Mangaseerr vit dans <racine>/<dossier de la série>/<torrent>
+    # et Komga la nomme d'après le torrent (« One Piece T01-T20 FR CBZ ») : on indexe aussi
+    # les dossiers qui la contiennent, sous la racine de la bibliothèque. Sinon, une fois
+    # retirée de la liste des demandes, elle ne paraît plus « dans Komga ».
+    for s in series:
+        segs = paths.below_root(s["url"], roots.get(s["library_id"], ""))
+        for seg in (segs or [])[:-1]:
+            key = normalize(seg)
             if key:
                 index.setdefault(key, s["id"])
     ctx.komga_index.set(_KEY, index)

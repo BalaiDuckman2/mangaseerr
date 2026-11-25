@@ -101,6 +101,7 @@ CREATE TABLE requests (
   -- torrent envoyé
   infohash         TEXT UNIQUE,                 -- NULL tant que waiting ; refus si déjà présent
   torrent_title    TEXT, indexer TEXT, size_bytes INTEGER,
+  content_name     TEXT,                        -- nom du torrent dans Deluge (sous-dossier s'il a plusieurs fichiers), noté à la fin du téléchargement
   -- relance
   last_search_at   TEXT, last_search_result TEXT,   -- ex. "12 résultats, aucun fiable (meilleur : 0 seeders)"
   -- Komga
@@ -150,7 +151,7 @@ Au premier démarrage : si `root_folders` est vide → insertion de `DELUGE_DOWN
 1. **`completion_watcher`** — toutes les 60 s :
    - un `core.get_torrents_status` pour toutes les demandes `sent/downloading/completed/scanning` ;
    - transitions de statut ; pour chaque `completed` sans scan → POST scan sur la bibliothèque associée (une fois) ;
-   - pour chaque `scanning` : recherche Komga (nom du dossier, puis titre normalisé) ; max **10 vérifications** (≈ 10 min) avant `KOMGA_SERIES_NOT_FOUND`. Pas de `sleep` dédié par demande : on réutilise le tick.
+   - pour chaque `scanning` : recherche Komga par chemin sous la racine de la bibliothèque (dossier de la série, sous-dossier du torrent `content_name` en priorité), puis par nom de dossier et titre normalisé, ces deux derniers seulement après 5 vérifications (une ancienne série du même titre ne doit pas être prise avant la fin du scan) ; max **30 vérifications** (≈ 30 min) avant `KOMGA_SERIES_NOT_FOUND`. La relance nocturne redemande un scan pour ces demandes. Pas de `sleep` dédié par demande : on réutilise le tick.
 2. **`nightly_search`** — calcule la prochaine occurrence de `AUTO_SEARCH_HOUR` dans `TZ` (zoneinfo), dort, puis relance chaque série `waiting`, puis chaque téléchargement bloqué, avec **15 s** entre deux requêtes Jackett.
 - Chaque boucle est protégée (try/except + log, jamais de crash du process) et annulée proprement à l'arrêt.
 - Un `asyncio.Lock` par série empêche « Relancer maintenant » et la relance nocturne de s'exécuter en même temps.

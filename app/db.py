@@ -97,6 +97,10 @@ MIGRATIONS: list[str] = [
     ALTER TABLE requests ADD COLUMN stalled_at TEXT;
     ALTER TABLE requests ADD COLUMN tried_hashes TEXT;
     """,
+    # v7 : nom du contenu du torrent dans Deluge (sous-dossier créé par un torrent à plusieurs fichiers)
+    """
+    ALTER TABLE requests ADD COLUMN content_name TEXT;
+    """,
 ]
 
 

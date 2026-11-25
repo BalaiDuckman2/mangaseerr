@@ -46,7 +46,7 @@ Retirer une demande de la liste **ne supprime ni le torrent ni les fichiers** da
 
 ## Installation (stack Portainer)
 
-> Le plus simple : l'image publiée `balaiduckman2/mangaseerr:0.3.3` et la stack [`deploy/portainer-stack.yml`](deploy/portainer-stack.yml). La procédure pas à pas est dans [`deploy/DEPLOIEMENT.md`](deploy/DEPLOIEMENT.md). La suite de cette section décrit la construction depuis les sources.
+> Le plus simple : l'image publiée `balaiduckman2/mangaseerr:0.3.4` et la stack [`deploy/portainer-stack.yml`](deploy/portainer-stack.yml). La procédure pas à pas est dans [`deploy/DEPLOIEMENT.md`](deploy/DEPLOIEMENT.md). La suite de cette section décrit la construction depuis les sources.
 
 ### 1. Préparer les services existants
 
@@ -131,7 +131,7 @@ Avec l'éditeur web de Portainer, collez `docker-compose.yml` et saisissez les v
 | Aucun démon Deluge connecté | La Web UI n'a pas d'hôte (Connection Manager), ou deluged est arrêté |
 | Mot de passe Deluge refusé | C'est le mot de passe de la Web UI, pas celui d'un compte du démon |
 | Dossier racine non associé à une bibliothèque Komga | Réglages → associer le dossier |
-| Série introuvable dans Komga après le scan | Mangaseerr cherche la série par son chemin (y compris le sous-dossier créé par le torrent), puis par titre, pendant ~30 min. Si l'erreur reste : Komga ne voit pas le même dossier que Deluge (voir « Aligner les montages ») ; corrigez, puis « Scanner maintenant » |
+| Série introuvable dans Komga après le scan | Mangaseerr cherche la série par son chemin (y compris le sous-dossier créé par le torrent), puis par titre, pendant ~30 min ; un nouveau scan est redemandé chaque nuit. Si l'erreur reste : Komga ne voit pas le même dossier que Deluge (voir « Aligner les montages ») ; corrigez, puis « Scanner maintenant » |
 | Limite MangaDex atteinte | Attendez quelques secondes ; Mangaseerr limite déjà le débit à ~5 requêtes/s |
 
 Les détails techniques sont dans les logs (`LOG_LEVEL=DEBUG` pour plus de détails). Les clés API n'y apparaissent jamais.

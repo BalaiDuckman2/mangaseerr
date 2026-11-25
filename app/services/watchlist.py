@@ -8,7 +8,7 @@ from ..context import Context
 from ..core import paths, scoring
 from ..db import WAITING, now_iso
 from ..errors import AppError
-from . import catalog, stalls, torrents
+from . import catalog, komga_sync, stalls, torrents
 from .requests import SeriesRef, dispatch, resolve_root
 
 log = logging.getLogger(__name__)
@@ -78,6 +78,11 @@ async def run_one(ctx: Context, row: dict) -> bool:
 
 
 async def run_all(ctx: Context) -> int:
+    # Séries téléchargées mais restées introuvables dans Komga : nouveau scan.
+    try:
+        await komga_sync.rescan_not_found(ctx)
+    except Exception:  # noqa: BLE001 — ne doit pas empêcher la relance des séries en attente
+        log.exception("Nouveau scan Komga des séries introuvables en échec")
     rows = await ctx.db.requests_by_status(WAITING)
     log.info("Relance nocturne : %d série(s) en attente", len(rows))
     sent = 0

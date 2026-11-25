@@ -266,6 +266,79 @@ async def test_not_found_rechecked_without_new_scan(client, mock, deluge, komga,
     assert komga.scans == ["lib1"]
 
 
+def _s(id_, url, name=None, title=None):
+    name = name or url.rsplit("/", 1)[-1]
+    return {"id": id_, "name": name, "title": title or name, "alt_titles": [], "url": url}
+
+
+def test_find_in_ignores_library_root_segments():
+    """Une série intitulée « Manga » ne doit pas « trouver » toute la bibliothèque /data/Manga."""
+    row = {"folder_name": "Manga", "title": "Manga", "title_main": None, "title_fr": None}
+    other = _s("o", "/data/Manga/One Piece")
+    assert komga_sync.find_in([other], row, library_root="/data/Manga", allow_fallback=False) is None
+    mine = _s("m", "/data/Manga/Manga/[Team] Manga T01")
+    assert komga_sync.find_in([other, mine], row, library_root="file:/data/manga")["id"] == "m"
+
+
+def test_find_in_prefers_torrent_of_the_request():
+    """Un torrent remplacé a laissé ses fichiers à côté : la série du torrent actuel gagne."""
+    row = {"folder_name": "One Piece", "title": "One Piece", "title_main": None, "title_fr": None,
+           "content_name": "[B] One Piece T01-T10"}
+    old = _s("old", "/m/One Piece/[A] One Piece T01-T10")
+    new = _s("new", "/m/One Piece/[B] One Piece T01-T10")
+    assert komga_sync.find_in([old, new], row, library_root="/m")["id"] == "new"
+
+
+def test_find_in_waits_before_title_fallback():
+    """Une ancienne série du même titre, rangée ailleurs, n'est pas prise pendant le scan."""
+    row = {"folder_name": "One Piece (FR)", "title": "One Piece (FR)", "title_main": "One Piece", "title_fr": None}
+    old = _s("old", "/m/Ancien/One Piece", name="One Piece")
+    assert komga_sync.find_in([old], row, library_root="/m", allow_fallback=False) is None
+    assert komga_sync.find_in([old], row, library_root="/m", allow_fallback=True)["id"] == "old"
+
+
+async def test_komga_old_series_with_same_title_not_taken_too_early(client, mock, deluge, komga):
+    await associate(client)
+    r, ih = await send_one(client, mock)
+    deluge.finish(ih)
+    komga.add_series("One Piece (FR)", id_="old", url="/media/HDD-Storage/Manga/Ancien/OP")
+    await komga_sync.tick(client.ctx)  # scan
+    await komga_sync.tick(client.ctx)  # 1re vérification : le scan n'a pas encore vu nos fichiers
+    row = await client.ctx.db.get_request(r.json()["id"])
+    assert row["status"] == "scanning"
+    komga.add_series("[Team] One Piece T01-T20", id_="new",
+                     url="/media/HDD-Storage/Manga/One Piece (FR)/[Team] One Piece T01-T20")
+    await komga_sync.tick(client.ctx)
+    row = await client.ctx.db.get_request(r.json()["id"])
+    assert row["status"] == "available" and row["komga_series_id"] == "new"
+    assert row["content_name"] == "t"  # nom du torrent donné par Deluge
+
+
+async def test_nightly_rescans_series_not_found(client, mock, deluge, komga):
+    await associate(client)
+    r, ih = await send_one(client, mock)
+    deluge.finish(ih)
+    for _ in range(1 + client.ctx.settings.komga_max_checks):
+        await komga_sync.tick(client.ctx)
+    assert (await client.ctx.db.get_request(r.json()["id"]))["komga_error"] == "KOMGA_SERIES_NOT_FOUND"
+    await watchlist.run_all(client.ctx)
+    row = await client.ctx.db.get_request(r.json()["id"])
+    assert row["status"] == "scanning" and row["scan_checks"] == 0 and row["komga_error"] is None
+    assert komga.scans == ["lib1", "lib1"]
+    komga.add_series("x", id_="ks5", url="/media/HDD-Storage/Manga/One Piece (FR)/x")
+    await komga_sync.tick(client.ctx)
+    assert (await client.ctx.db.get_request(r.json()["id"]))["status"] == "available"
+
+
+async def test_series_in_torrent_subfolder_marked_in_komga(client, mock, komga):
+    """Retirée de la liste des demandes, une série rangée dans <dossier>/<torrent> reste « dans Komga »."""
+    fakes.mock_mangadex(mock)
+    komga.add_series("[Team] OP T01-T20 FR CBZ", id_="ks8",
+                     url="/media/HDD-Storage/Manga/One Piece/[Team] OP T01-T20 FR CBZ")
+    item = (await client.get("/api/search", params={"q": "one"})).json()["items"][0]
+    assert item["state"] == "in_komga" and item["komga_url"].endswith("/series/ks8")
+
+
 async def test_komga_library_suggestions(client, mock, komga):
     data = (await client.get("/api/komga/libraries")).json()
     root = (await client.get("/api/roots")).json()[0]
