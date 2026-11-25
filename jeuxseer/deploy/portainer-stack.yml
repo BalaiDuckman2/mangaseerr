@@ -1,0 +1,52 @@
+# Stack Portainer pour Jeux Seer + Syncthing (envoi des jeux vers la carte SD de la Thor).
+# Portainer > Stacks > Add stack > Web editor : coller ce fichier, puis renseigner
+# les variables dans « Environment variables » (voir deploy/DEPLOIEMENT.md).
+services:
+  jeuxseer:
+    image: balaiduckman2/jeuxseer:0.1.0
+    container_name: jeuxseer
+    user: "0:0"
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8081}:${PORT:-8081}"
+    volumes:
+      - /DATA/AppData/jeuxseer:/data
+    environment:
+      TZ: Europe/Paris
+      PORT: ${PORT:-8081}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      # IGDB (obligatoire)
+      IGDB_CLIENT_ID: ${IGDB_CLIENT_ID}
+      IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET}
+      # Jackett (obligatoire)
+      JACKETT_URL: ${JACKETT_URL}
+      JACKETT_API_KEY: ${JACKETT_API_KEY}
+      JACKETT_CATEGORIES: ${JACKETT_CATEGORIES:-}
+      JACKETT_FRENCH_INDEXERS: ${JACKETT_FRENCH_INDEXERS:-}
+      # Deluge (obligatoire) — ROMS_DIR = chemin VU PAR LE CONTENEUR DELUGE
+      DELUGE_URL: ${DELUGE_URL}
+      DELUGE_PASSWORD: ${DELUGE_PASSWORD}
+      DELUGE_LABEL: ${DELUGE_LABEL:-jeuxseer}
+      ROMS_DIR: ${ROMS_DIR:-/media/HDD-Storage/Roms}
+      PLATFORMS: ${PLATFORMS:-}
+      PLATFORM_FOLDERS: ${PLATFORM_FOLDERS:-}
+      AUTO_MIN_SEEDERS: ${AUTO_MIN_SEEDERS:-2}
+
+  # Recopie /media/HDD-Storage/Roms vers /Roms sur la carte SD de la Thor.
+  syncthing:
+    image: lscr.io/linuxserver/syncthing:latest
+    container_name: syncthing
+    restart: unless-stopped
+    environment:
+      PUID: 0
+      PGID: 0
+      TZ: Europe/Paris
+    volumes:
+      - /DATA/AppData/syncthing:/config
+      - /media/HDD-Storage/Roms:/media/HDD-Storage/Roms
+    ports:
+      - "8384:8384"        # interface web
+      - "22000:22000/tcp"  # synchronisation
+      - "22000:22000/udp"
+      - "21027:21027/udp"  # découverte sur le réseau local
