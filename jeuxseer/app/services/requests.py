@@ -32,9 +32,11 @@ async def send_from_token(ctx: Context, token: str, root_id: int | None, mode: s
     if mode == "best" and (not torrents.is_best(ctx, stored) or not stored.analysis.trusted):
         # Revérification côté serveur : le front ne peut pas forcer un envoi « auto ».
         raise AppError("NO_TRUSTED_RESULT")
-    root = await resolve_root(ctx, root_id)
     game = await catalog.get_game_raw(ctx, stored.igdb_id)
     p = torrents.platform_or_error(ctx, stored.platform)
+    existing = await ctx.db.get_request_for(game["id"], p.key) if replace else None
+    # Un remplacement garde le dossier racine de la demande d'origine.
+    root = await resolve_root(ctx, existing["root_folder_id"] if existing else root_id)
     return await dispatch(ctx, game, p, root, stored.result, source=mode, replace=replace)
 
 

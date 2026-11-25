@@ -27,7 +27,9 @@ export async function renderGame(view, id, params) {
       return h("span", { class: `badge ${kind}` }, `${p.short} · ${label}`);
     }));
 
-  const openRequest = (platform) => requestModal(g, platform, () => renderGame(view, id, new URLSearchParams()));
+  const reload = () => renderGame(view, id, new URLSearchParams());
+  const openRequest = (platform) => requestModal(g, platform, reload);
+  const openReplace = (platform) => requestModal(g, platform, reload, true);
   const requestBtn = requestable.length
     ? h("button", { class: "btn primary lg", type: "button", onclick: () => openRequest(requestable.length === 1 ? requestable[0].key : null) },
       icon("download"), "Demander")
@@ -65,8 +67,11 @@ export async function renderGame(view, id, params) {
         options.length ? h("div", { class: "section" },
           h("h2", {}, "Par console"),
           h("div", { class: "platform-requests" }, options.map((p) => p.request
-            ? h("a", { href: "#/requests" }, h("span", {}, h("b", {}, p.name), h("span", { class: "muted" }, `  Roms/${p.folder}`)),
-              h("span", { class: `badge ${(STATUS[p.request.status] || [])[1] || ""}` }, (STATUS[p.request.status] || [p.request.status])[0]))
+            ? h("div", {}, h("span", {}, h("b", {}, p.name), h("span", { class: "muted" }, `  Roms/${p.folder}`)),
+              h("span", { style: "display:flex;gap:8px;align-items:center" },
+                h("span", { class: `badge ${(STATUS[p.request.status] || [])[1] || ""}` }, (STATUS[p.request.status] || [p.request.status])[0]),
+                h("button", { class: "btn ghost small", type: "button", title: "Remplacer le torrent (bloqué, sans seeders…)",
+                  onclick: () => openReplace(p.key) }, "Changer de torrent")))
             : h("div", {}, h("span", {}, h("b", {}, p.name), h("span", { class: "muted" }, `  Roms/${p.folder}`)),
               h("button", { class: "btn small", type: "button", onclick: () => openRequest(p.key) }, "Demander"))))) : null,
         g.screenshots.length ? h("div", { class: "section" }, h("h2", {}, "Captures"),
@@ -78,12 +83,14 @@ export async function renderGame(view, id, params) {
 
   const wanted = params.get("request");
   if (wanted && requestable.some((p) => p.key === wanted)) openRequest(wanted);
+  const swap = params.get("replace");
+  if (swap && options.some((p) => p.key === swap && p.request)) openReplace(swap);
   return () => { document.title = "Jeux Seer"; document.querySelector(".modal-back")?.remove(); };
 }
 
 // ---- fenêtre de demande ----------------------------------------------------------
 
-function requestModal(g, initialPlatform, onDone) {
+function requestModal(g, initialPlatform, onDone, replace = false) {
   const back = h("div", { class: "modal-back" });
   const close = () => { back.remove(); document.removeEventListener("keydown", onKey); };
   const onKey = (e) => { if (e.key === "Escape") close(); };
@@ -94,7 +101,7 @@ function requestModal(g, initialPlatform, onDone) {
   back.append(h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": `Demander ${g.title}` },
     h("div", { class: "modal-head" },
       g.cover_url ? h("img", { src: g.cover_url, alt: "" }) : null,
-      h("div", {}, h("div", { class: "muted small" }, "Demander"), h("h2", {}, g.title)),
+      h("div", {}, h("div", { class: "muted small" }, replace ? "Changer de torrent" : "Demander"), h("h2", {}, g.title)),
       h("button", { class: "btn ghost small x", type: "button", "aria-label": "Fermer", onclick: close }, icon("close"))),
     body));
   document.body.append(back);
@@ -104,10 +111,11 @@ function requestModal(g, initialPlatform, onDone) {
   const rootSelect = h("select", { class: "field", style: "max-width:320px" });
   const results = h("div", {});
 
-  const choices = g.platform_options;
+  // En remplacement, seule la console de la demande existante est proposée.
+  const choices = replace ? g.platform_options.filter((p) => p.key === initialPlatform) : g.platform_options;
   const platformRow = h("div", { class: "chips" });
   const drawPlatforms = () => clear(platformRow, choices.map((p) => h("button", {
-    class: `chip ${platform === p.key ? "on" : ""}`, type: "button", disabled: p.request ? true : null,
+    class: `chip ${platform === p.key ? "on" : ""}`, type: "button", disabled: p.request && !replace ? true : null,
     title: p.request ? "Déjà demandé" : `Dossier Roms/${p.folder}`,
     onclick: () => { platform = p.key; query.value = ""; drawPlatforms(); search(); },
   }, p.name, p.request ? " ✓" : "")));
@@ -132,8 +140,8 @@ function requestModal(g, initialPlatform, onDone) {
   const send = async (btn, token, mode) => busy(btn, async () => {
     try {
       const rootId = roots.length > 1 ? Number(rootSelect.value) : null;
-      const r = await api("/requests", { method: "POST", body: { token, mode, root_folder_id: rootId } });
-      toast(`« ${g.title} » envoyé à Deluge → ${r.destination}`, "ok");
+      const r = await api("/requests", { method: "POST", body: { token, mode, root_folder_id: rootId, replace } });
+      toast(replace ? `Torrent de « ${g.title} » remplacé` : `« ${g.title} » envoyé à Deluge → ${r.destination}`, "ok");
       close();
       refreshCount();
       onDone();

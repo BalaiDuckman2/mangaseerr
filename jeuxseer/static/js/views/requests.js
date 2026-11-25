@@ -47,8 +47,11 @@ function row(it, reload) {
       done ? h("div", { class: "line" }, "Sur le NAS : Syncthing l'envoie sur la Thor.")
         : it.progress !== null ? h("div", { class: `bar ${done ? "done" : ""}` }, h("i", { style: `width:${pct}%` })) : null,
       failed ? h("div", { class: "line", style: "color:var(--danger)" },
-        "Torrent perdu ou en erreur : ", h("a", { href: `#/game/${it.igdb_id}`, style: "text-decoration:underline" }, "en choisir un autre")) : null),
-    h("div", { class: "acts" }, remove, del));
+        "Torrent perdu ou en erreur : ", h("a", { href: `#/game/${it.igdb_id}?replace=${it.platform}`, style: "text-decoration:underline" }, "en choisir un autre")) : null),
+    h("div", { class: "acts" },
+      !done ? h("a", { class: "btn ghost small", href: `#/game/${it.igdb_id}?replace=${it.platform}`,
+        title: "Choisir un autre torrent (bloqué, sans seeders…)" }, icon("refresh"), "Changer de torrent") : null,
+      remove, del));
 }
 
 export async function renderRequests(view) {
