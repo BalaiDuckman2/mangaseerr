@@ -2,6 +2,7 @@
 import json
 
 import httpx
+import pytest
 
 from app.services import komga_sync
 
@@ -591,3 +592,51 @@ async def test_nightly_retries_stalled_download(client, mock, deluge, komga):
     assert await watchlist.run_all(client.ctx) == 1
     row = await client.ctx.db.get_request(req_id)
     assert row["infohash"] == ih2 and row["stalled_at"] is None
+
+
+# ---- torrent disparu / en erreur, torrent déjà dans Deluge, dossiers homonymes ----------
+
+@pytest.mark.parametrize("lost", ["missing", "error"])
+async def test_lost_torrent_replaced_like_a_stall(client, mock, deluge, komga, lost):
+    """Torrent supprimé de Deluge ou en erreur : remplacé après le délai de blocage."""
+    tokens, ih1, ih2 = await two_results(client, mock)
+    req_id = (await client.post("/api/requests", json={"token": tokens["One Piece T01-T20 FR CBZ"]})).json()["id"]
+    await komga_sync.tick(client.ctx)  # point de départ de la progression
+    if lost == "missing":
+        del deluge.torrents[ih1]
+    else:
+        deluge.torrents[ih1]["state"] = "Error"
+    await komga_sync.tick(client.ctx)
+    assert (await client.ctx.db.get_request(req_id))["stalled_at"] is None  # pas encore assez longtemps
+    await stall(client, req_id)
+    await komga_sync.tick(client.ctx)
+    row = await client.ctx.db.get_request(req_id)
+    assert row["infohash"] == ih2 and row["status"] == "sent"
+    assert json.loads(row["tried_hashes"]) == [ih1]
+
+
+async def test_torrent_already_in_deluge_is_adopted(client, mock, deluge, komga):
+    """Demande retirée puis refaite avec le même torrent : il est repris (et relancé)."""
+    tokens, ih1, _ = await two_results(client, mock)
+    token = tokens["One Piece T01-T20 FR CBZ"]
+    req_id = (await client.post("/api/requests", json={"token": token})).json()["id"]
+    assert (await client.delete(f"/api/requests/{req_id}")).status_code == 204
+    deluge.torrents[ih1]["state"] = "Paused"
+    r = await client.post("/api/requests", json={"token": token})
+    assert r.status_code == 201, r.text
+    row = await client.ctx.db.get_request(r.json()["id"])
+    assert row["infohash"] == ih1 and deluge.torrents[ih1]["state"] == "Downloading"
+    assert row["destination"] == deluge.torrents[ih1]["save_path"]
+
+
+async def test_same_folder_name_gets_its_own_folder(client, mock, deluge, komga):
+    """Deux séries au même nom de dossier n'écrivent pas dans le même dossier."""
+    root = (await client.get("/api/roots")).json()[0]
+    await client.ctx.db.insert_request(
+        mangadex_id="autre-serie", title="One Piece (FR)", title_main="Autre", folder_name="One Piece (FR)",
+        root_folder_id=root["id"], destination=root["path"] + "/One Piece (FR)", status="waiting")
+    tokens, ih1, _ = await two_results(client, mock)
+    r = await client.post("/api/requests", json={"token": tokens["One Piece T01-T20 FR CBZ"]})
+    assert r.status_code == 201, r.text
+    assert r.json()["destination"] == root["path"] + "/One Piece (FR) (One Piece)"
+    assert deluge.torrents[ih1]["save_path"] == r.json()["destination"]

@@ -99,7 +99,7 @@ CREATE TABLE requests (
   source           TEXT,                        -- 'manual' | 'auto'
   search_query     TEXT,
   -- torrent envoyé
-  infohash         TEXT UNIQUE,                 -- NULL tant que waiting ; refus si déjà présent
+  infohash         TEXT UNIQUE,                 -- NULL tant que waiting ; refus si déjà pris par une autre demande (un torrent déjà dans Deluge est repris)
   torrent_title    TEXT, indexer TEXT, size_bytes INTEGER,
   content_name     TEXT,                        -- nom du torrent dans Deluge (sous-dossier s'il a plusieurs fichiers), noté à la fin du téléchargement
   -- relance
@@ -141,7 +141,7 @@ Au premier démarrage : si `root_folders` est vide → insertion de `DELUGE_DOWN
 ```
 
 - États **persistés** : `waiting, sent, downloading, completed, scanning, available`.
-- États **live** (calculés à l'affichage depuis Deluge, non stockés) : en pause, seed, erreur Deluge, **introuvable dans Deluge**, progression, vitesse, ETA.
+- États **live** (calculés à l'affichage depuis Deluge, non stockés) : en pause, seed, erreur Deluge, **introuvable dans Deluge**, progression, vitesse, ETA. Un torrent introuvable ou en erreur depuis STALL_TIMEOUT_HOURS est traité comme bloqué et remplacé. Deux séries au même nom de dossier dans une racine reçoivent des dossiers distincts (suffixe titre principal ou identifiant MangaDex).
 - `sent → downloading → completed` est avancé par la tâche de surveillance (et opportunément par `GET /api/requests`).
 - **Téléchargement bloqué** (live `stalled`) : Deluge dit « Downloading » mais `total_done` n'a pas augmenté depuis `STALL_TIMEOUT_HOURS` (6 h par défaut ; le chronomètre est figé en pause, file d'attente ou vérification). Deluge ne signale jamais ce cas (plus aucun seeder, magnet sans métadonnées). `done_bytes`/`progress_at` mémorisent la dernière progression, `stalled_at` le blocage. La surveillance cherche alors **une fois** un autre torrent qui passe le seuil de confiance, hors torrents déjà essayés (`tried_hashes`) : trouvé → envoi en remplacement (`replace`), l'ancien torrent est mis en pause (pas supprimé) ; sinon `last_search_result` l'explique et la relance nocturne réessaie chaque nuit. Le blocage est levé dès que des données arrivent.
 - Erreurs d'envoi (Deluge injoignable, token expiré…) : pas de demande créée, erreur renvoyée à l'UI. En relance nocturne : la série reste `waiting` et `last_search_result` décrit l'échec.

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import posixpath
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -70,6 +71,43 @@ async def send_from_token(ctx: Context, token: str, root_id: int | None, mode: s
     return await dispatch(ctx, series, root, stored.result, source="manual", replace=replace)
 
 
+async def unique_folder(ctx: Context, series: SeriesRef, root_id: int, current: str | None = None) -> str:
+    """Nom de dossier propre à la série dans ce dossier racine.
+
+    Deux séries différentes peuvent donner le même nom (« Monster » de deux auteurs,
+    titre FR identique) : elles écriraient dans le même dossier et Komga les mélangerait.
+    La seconde reçoit alors un suffixe (titre principal, sinon identifiant MangaDex)."""
+    rows = await ctx.db.fetchall(
+        "SELECT folder_name FROM requests WHERE root_folder_id = ? AND mangadex_id != ?",
+        (root_id, series.mangadex_id))
+    taken = {r["folder_name"].casefold() for r in rows}
+    base = current or series.folder_name
+    if base.casefold() not in taken:
+        return base
+    candidates = []
+    if series.title_main and series.title_main.casefold() != series.title.casefold():
+        candidates.append(paths.sanitize_folder_name(f"{series.title} ({series.title_main})"))
+    candidates.append(paths.sanitize_folder_name(f"{series.title} ({series.mangadex_id[:8]})"))
+    for name in candidates:
+        if name.casefold() not in taken:
+            return name
+    return paths.sanitize_folder_name(f"{series.title} ({series.mangadex_id})")
+
+
+async def _adopt_existing(ctx: Context, infohash: str | None, exc: AppError) -> tuple[str, str]:
+    """Le torrent est déjà dans Deluge (demande retirée puis refaite, ajout à la main…) :
+    on le reprend au lieu de refuser. Renvoie (infohash, dossier où Deluge l'écrit)."""
+    if not infohash:
+        raise exc
+    st = (await ctx.deluge.torrents_status([infohash])).get(infohash)
+    if st is None:
+        raise exc
+    if (st.get("state") or "").lower() == "paused":
+        await ctx.deluge.resume(infohash)
+    log.info("Torrent déjà présent dans Deluge, repris : %s (%s)", st.get("name"), st.get("save_path"))
+    return infohash, (st.get("save_path") or "").rstrip("/")
+
+
 async def _hash_taken(ctx: Context, infohash: str, own_id: int | None) -> bool:
     """Infohash déjà utilisé par une AUTRE demande (renvoyer son propre torrent reste permis)."""
     other = await ctx.db.get_request_by_hash(infohash)
@@ -113,14 +151,25 @@ async def dispatch(ctx: Context, series: SeriesRef, root: dict, result: TorrentR
         if computed and computed != known_hash and await _hash_taken(ctx, computed, own_id):
             raise AppError("ALREADY_REQUESTED")
 
-        dest = paths.destination(root["path"], series.folder_name)
-        filename = (torrent_name(payload) if kind == "file" else None) or f"{series.folder_name}.torrent"
-        torrent_id = await ctx.deluge.add_torrent(kind, payload, filename, {
-            "download_location": dest,
-            # Deluge est partagé (Sonarr) : si « déplacer une fois terminé » est actif
-            # par défaut, les fichiers partiraient ailleurs et Komga ne les verrait jamais.
-            "move_completed": False,
-        })
+        folder = await unique_folder(ctx, series, root["id"], existing["folder_name"] if existing else None)
+        dest = paths.destination(root["path"], folder)
+        filename = (torrent_name(payload) if kind == "file" else None) or f"{folder}.torrent"
+        try:
+            torrent_id = await ctx.deluge.add_torrent(kind, payload, filename, {
+                "download_location": dest,
+                # Deluge est partagé (Sonarr) : si « déplacer une fois terminé » est actif
+                # par défaut, les fichiers partiraient ailleurs et Komga ne les verrait jamais.
+                "move_completed": False,
+            })
+        except AppError as exc:
+            if exc.code != "DELUGE_DUPLICATE":
+                raise
+            torrent_id, save_path = await _adopt_existing(ctx, (computed or known_hash or "").lower() or None, exc)
+            if save_path and save_path != dest:
+                # Les fichiers restent où Deluge les a mis ; Komga y cherchera la série.
+                dest = save_path
+                if posixpath.dirname(save_path) == root["path"].rstrip("/"):
+                    folder = posixpath.basename(save_path)
         infohash = (torrent_id or computed or known_hash or "").lower() or None
         if torrent_id and ctx.settings.deluge_label:
             await ctx.deluge.apply_label(torrent_id, ctx.settings.deluge_label)
@@ -128,7 +177,7 @@ async def dispatch(ctx: Context, series: SeriesRef, root: dict, result: TorrentR
 
         fields = dict(
             title=series.title, title_main=series.title_main, title_fr=series.title_fr,
-            folder_name=series.folder_name, cover_file=series.cover_file, match_terms=series.match_terms,
+            folder_name=folder, cover_file=series.cover_file, match_terms=series.match_terms,
             root_folder_id=root["id"], destination=dest, status=SENT, source=source,
             infohash=infohash, torrent_title=result.title, indexer=result.indexer,
             size_bytes=result.size, sent_at=now_iso(), komga_error=None,
@@ -210,15 +259,18 @@ def _parse(ts: str | None) -> datetime | None:
         return None
 
 
-async def _track_progress(ctx: Context, row: dict, st: dict) -> None:
+async def _track_progress(ctx: Context, row: dict, st: dict | None) -> None:
     """Détecte un téléchargement bloqué : Deluge le dit « Downloading » mais plus aucun
     octet n'arrive (aucun seeder joignable, magnet sans métadonnées…). Deluge ne signale
     jamais ce cas lui-même : sans ce suivi, la demande resterait « en cours » indéfiniment."""
     now = now_iso()
-    done = int(st.get("total_done") or 0)
-    state = (st.get("state") or "").lower()
+    # Torrent disparu de Deluge (supprimé à la main, par Sonarr…) ou en erreur : il ne
+    # reprendra pas seul. On le traite comme un blocage, remplacé après le même délai.
+    lost = st is None or (st.get("state") or "").lower() == "error"
+    done = int(st.get("total_done") or 0) if st else 0
+    state = "downloading" if lost else (st.get("state") or "").lower()
     fields: dict = {}
-    if row.get("done_bytes") is None or done > row["done_bytes"]:
+    if not lost and (row.get("done_bytes") is None or done > row["done_bytes"]):
         fields = dict(done_bytes=done, progress_at=now, stalled_at=None)
     elif state != "downloading":
         # en pause, en file d'attente, en vérification : ce n'est pas un manque de sources,
@@ -230,9 +282,13 @@ async def _track_progress(ctx: Context, row: dict, st: dict) -> None:
             fields = dict(progress_at=now)
         elif datetime.fromisoformat(now) - since >= timedelta(hours=ctx.settings.stall_hours):
             fields = dict(stalled_at=now)
-            log.warning("Téléchargement bloqué depuis %s (aucune donnée reçue, %s seeder(s) connecté(s) "
-                        "sur %s annoncé(s) par le tracker) : %s",
-                        row["progress_at"], st.get("num_seeds", "?"), st.get("total_seeds", "?"), row["title"])
+            if lost:
+                log.warning("Torrent %s depuis %s : %s", "introuvable dans Deluge" if st is None else "en erreur",
+                            row["progress_at"], row["title"])
+            else:
+                log.warning("Téléchargement bloqué depuis %s (aucune donnée reçue, %s seeder(s) connecté(s) "
+                            "sur %s annoncé(s) par le tracker) : %s",
+                            row["progress_at"], st.get("num_seeds", "?"), st.get("total_seeds", "?"), row["title"])
     if fields:
         await ctx.db.update_request(row["id"], **fields)
         row.update(fields)
@@ -245,6 +301,7 @@ async def apply_deluge_status(ctx: Context, rows: list[dict], statuses: dict[str
             continue
         st = statuses.get(row["infohash"])
         if st is None:
+            await _track_progress(ctx, row, None)
             continue
         finished = st.get("is_finished") or (st.get("progress") or 0) >= 100
         if finished:

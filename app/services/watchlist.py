@@ -9,7 +9,7 @@ from ..core import paths, scoring
 from ..db import WAITING, now_iso
 from ..errors import AppError
 from . import catalog, komga_sync, stalls, torrents
-from .requests import SeriesRef, dispatch, resolve_root
+from .requests import SeriesRef, dispatch, resolve_root, unique_folder
 
 log = logging.getLogger(__name__)
 
@@ -21,11 +21,12 @@ async def add(ctx: Context, mangadex_id: str, root_id: int | None, query: str | 
     async with ctx.series_locks[mangadex_id]:
         if await ctx.db.get_request_by_series(mangadex_id):
             raise AppError("ALREADY_REQUESTED")
+        folder = await unique_folder(ctx, ref, root["id"])
         request_id = await ctx.db.insert_request(
             mangadex_id=mangadex_id, title=ref.title, title_main=ref.title_main, title_fr=ref.title_fr,
-            folder_name=ref.folder_name, cover_file=ref.cover_file, root_folder_id=root["id"],
+            folder_name=folder, cover_file=ref.cover_file, root_folder_id=root["id"],
             match_terms=ref.match_terms,
-            destination=paths.destination(root["path"], ref.folder_name), status=WAITING,
+            destination=paths.destination(root["path"], folder), status=WAITING,
             search_query=(query or "").strip() or torrents.default_query(series),
         )
     return await ctx.db.get_request(request_id)

@@ -237,8 +237,10 @@ class FakeDeluge:
         if method == "label.set_torrent":
             self.torrents[params[0]]["label"] = params[1]
             return ok(None)
-        if method == "core.pause_torrent":
-            self.torrents[params[0]]["state"] = "Paused"
+        if method in ("core.pause_torrent", "core.resume_torrent"):
+            if params[0] not in self.torrents:
+                return err("Torrent not found")
+            self.torrents[params[0]]["state"] = "Paused" if method == "core.pause_torrent" else "Downloading"
             return ok(None)
         if method == "core.get_torrents_status":
             ids = params[0]["id"]
