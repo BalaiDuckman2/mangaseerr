@@ -158,6 +158,16 @@ class DelugeClient:
             log.warning("Impossible de mettre en pause le torrent %s : %s", torrent_id, exc)
             return False
 
+    async def resume(self, torrent_id: str) -> bool:
+        """Relance un torrent en pause (best effort)."""
+        try:
+            await self.ensure_connected()
+            await self.call("core.resume_torrent", torrent_id)
+            return True
+        except (DelugeRPCError, AppError) as exc:
+            log.warning("Impossible de relancer le torrent %s : %s", torrent_id, exc)
+            return False
+
     async def check(self) -> None:
         await self.login()
         await self.ensure_connected()
