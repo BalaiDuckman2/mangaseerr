@@ -30,7 +30,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
+      # Le SDK Android est déjà présent sur ubuntu-latest (ANDROID_HOME) ; Gradle télécharge
+      # lui-même la plateforme et les build-tools manquants.
       - uses: gradle/actions/setup-gradle@v4
       - name: Tests
         run: ./gradlew --no-daemon testDebugUnitTest
