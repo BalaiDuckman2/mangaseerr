@@ -168,6 +168,7 @@ class FakeDeluge:
         self.torrents: dict[str, dict] = {}
         self.labels: list[str] = []
         self.calls: list[str] = []
+        self.removed: list[tuple[str, bool, str]] = []  # (infohash, avec fichiers, nom)
         self.n = 0
 
     def expire_sessions(self):
@@ -221,7 +222,7 @@ class FakeDeluge:
                 opts = params[1]
             if ih in self.torrents:
                 return err("Torrent already in session (%s)." % ih)
-            self.torrents[ih] = {"name": "t", "state": "Downloading", "progress": 12.5, "is_finished": False,
+            self.torrents[ih] = {"name": f"t-{ih[:6]}", "state": "Downloading", "progress": 12.5, "is_finished": False,
                                  "download_payload_rate": 1024, "eta": 600, "total_size": 1, "total_done": 0,
                                  "save_path": opts.get("download_location"), "label": None,
                                  "move_completed": opts.get("move_completed"),
@@ -242,6 +243,12 @@ class FakeDeluge:
                 return err("Torrent not found")
             self.torrents[params[0]]["state"] = "Paused" if method == "core.pause_torrent" else "Downloading"
             return ok(None)
+        if method == "core.remove_torrent":
+            if params[0] not in self.torrents:
+                return err("Torrent not found")
+            t = self.torrents.pop(params[0])
+            self.removed.append((params[0], params[1], t["name"]))
+            return ok(True)
         if method == "core.get_torrents_status":
             ids = params[0]["id"]
             return ok({h: self.torrents[h] for h in ids if h in self.torrents})
@@ -257,6 +264,11 @@ class FakeKomga:
         self.series: list[dict] = []
         self.pending: list[tuple[int, dict]] = []  # (listes avant apparition, série)
         self.scans: list[str] = []
+        self.trash_emptied: list[str] = []
+        self.patches: list[tuple[str, dict]] = []
+        self.deleted_files: list[str] = []
+        self.read_only = False
+        self.lists = 0
 
     def add_series(self, name, id_="ks1", library="lib1", title=None, after_lists=0, url=None):
         s = {"id": id_, "name": name, "libraryId": library, "url": url or "",
@@ -275,7 +287,30 @@ class FakeKomga:
         if path.endswith("/scan"):
             self.scans.append(path.split("/")[-2])
             return httpx.Response(202)
+        if path.endswith("/empty-trash"):
+            lib = path.split("/")[-2]
+            self.trash_emptied.append(lib)
+            self.series = [s for s in self.series if not (s["libraryId"] == lib and s.get("deleted"))]
+            return httpx.Response(204)
+        if path.startswith("/api/v1/series/") and path != "/api/v1/series/list":
+            sid = path.split("/")[4]
+            s = next((x for x in self.series if x["id"] == sid), None)
+            if s is None:
+                return httpx.Response(404)
+            if request.method == "GET":
+                return httpx.Response(200, json=s)
+            if request.method == "PATCH" and path.endswith("/metadata"):
+                if self.read_only:
+                    return httpx.Response(403)
+                s["metadata"].update(json.loads(request.content))
+                self.patches.append((sid, json.loads(request.content)))
+                return httpx.Response(204)
+            if request.method == "DELETE" and path.endswith("/file"):
+                self.series.remove(s)
+                self.deleted_files.append(sid)
+                return httpx.Response(204)
         if path == "/api/v1/series/list":
+            self.lists += 1
             remaining = []
             for n, s in self.pending:
                 if n <= 1:
