@@ -1,6 +1,6 @@
 import { api } from "../api.js";
 import {
-  FAILED_STATES, STATE, ago, busy, bytes, clear, confirmButton, cover, h, icon, requestError, requestLive, requestStateKey,
+  FAILED_STATES, STATE, ago, busy, bytes, clear, confirmButton, cover, datetime, h, icon, requestError, requestLive, requestStateKey,
   requestSteps, requestsChanged, setObi, toast,
 } from "../ui.js";
 import { emptyBlock, errorBlock, lastBrowseHref, markSeries } from "./browse.js";
@@ -125,12 +125,20 @@ function requestBlock(state) {
     renderMode(state);
     if (state.replacing) state.ui.query.focus({ preventScroll: false });
   });
+  const wipe = confirmButton("Supprimer du disque", "Confirmer : tout effacer", async () => {
+    try {
+      await api(`/requests/${req.id}?files=true`, { method: "DELETE" });
+      toast("Série supprimée du disque.", "ok");
+      dropRequest(state);
+    } catch (e) { toast(e.message, "error"); }
+  });
   const actions = h("div", { class: "req-actions start" },
     komga,
     h("a", { class: "btn ghost small", href: `#/requests?focus=${req.id}` }, "Voir dans Demandes"),
-    replaceBtn);
+    replaceBtn, wipe);
+  const history = h("div", {});
   const block = h("section", { class: "req-block", "aria-label": "Demande", dataset: { kind: "sent" } },
-    h("div", { class: "section-head" }, title), info, actions);
+    h("div", { class: "section-head" }, title), info, actions, history);
   block.update = (it) => {
     const failed = FAILED_STATES.includes(it.live_state);
     const done = it.status === "available";
@@ -143,12 +151,27 @@ function requestBlock(state) {
       it.torrent_title ? h("div", { class: "dest" }, `${it.torrent_title}${it.source === "auto" ? " · envoi auto (relance nocturne)" : ""}`) : null);
     komga.hidden = !it.komga_url;
     if (it.komga_url) komga.href = it.komga_url;
+    updateHistory(history, it.events);
     // Remplacer : mis en avant quand le torrent est perdu ou en erreur ; impossible une fois terminé
     replaceBtn.hidden = done;
     replaceBtn.className = `btn ${failed ? "" : "ghost "}small`;
   };
   if (state.item?.id === req.id) block.update(state.item);
   return block;
+}
+
+// Historique de la demande (du plus récent au plus ancien), replié par défaut.
+// Reconstruit seulement s'il a changé, pour ne pas refermer un historique déplié.
+function updateHistory(slot, events) {
+  const sig = JSON.stringify(events || []);
+  if (slot.dataset.sig === sig) return;
+  slot.dataset.sig = sig;
+  const wasOpen = slot.querySelector("details")?.open;
+  if (!events?.length) { clear(slot); return; }
+  clear(slot, h("details", { class: "history", open: wasOpen || null },
+    h("summary", {}, `Historique (${events.length})`),
+    h("ol", {}, events.map((e) => h("li", { class: `ev-${e.kind}` },
+      h("time", { datetime: e.at, title: datetime(e.at) }, ago(e.at)), " ", e.message)))));
 }
 
 // Bloc « en attente » : requête de relance modifiable, annulation de l'attente.
@@ -170,6 +193,7 @@ function waitingBlock(state) {
       } catch (e2) { toast(e2.message, "error"); }
     });
   } }, input, save);
+  const history = h("div", {});
   const cancel = confirmButton("Annuler l'attente", "Confirmer l'annulation", async () => {
     try {
       await api(`/requests/${req.id}`, { method: "DELETE" });
@@ -183,7 +207,8 @@ function waitingBlock(state) {
     h("label", { class: "lbl", for: "wait-query" }, "Requête de relance"),
     form, last,
     h("div", { class: "req-actions start" },
-      h("a", { class: "btn ghost small", href: `#/requests?focus=${req.id}` }, "Voir dans Demandes"), cancel));
+      h("a", { class: "btn ghost small", href: `#/requests?focus=${req.id}` }, "Voir dans Demandes"), cancel),
+    history);
   block.update = (it) => {
     // ne pas écraser une saisie en cours
     if (document.activeElement !== input && input.value === input.defaultValue) {
@@ -193,6 +218,7 @@ function waitingBlock(state) {
     last.textContent = it.last_search_at
       ? `Dernière tentative ${ago(it.last_search_at)} : ${it.last_search_result}`
       : "Pas encore relancée : première tentative cette nuit.";
+    updateHistory(history, it.events);
   };
   if (state.item?.id === req.id) block.update(state.item);
   return block;

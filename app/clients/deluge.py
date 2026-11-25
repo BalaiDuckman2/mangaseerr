@@ -168,6 +168,16 @@ class DelugeClient:
             log.warning("Impossible de relancer le torrent %s : %s", torrent_id, exc)
             return False
 
+    async def remove(self, torrent_id: str, remove_data: bool) -> bool:
+        """Retire un torrent de Deluge, avec ou sans ses fichiers (best effort)."""
+        try:
+            await self.ensure_connected()
+            await self.call("core.remove_torrent", torrent_id, remove_data)
+            return True
+        except (DelugeRPCError, AppError) as exc:
+            log.warning("Impossible de retirer le torrent %s de Deluge : %s", torrent_id, exc)
+            return False
+
     async def check(self) -> None:
         await self.login()
         await self.ensure_connected()

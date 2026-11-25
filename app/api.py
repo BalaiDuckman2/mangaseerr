@@ -112,8 +112,9 @@ async def get_request(request: Request, request_id: int):
 
 
 @router.delete("/requests/{request_id}", status_code=204)
-async def delete_request(request: Request, request_id: int):
-    await requests.remove(ctx_of(request), request_id)
+async def delete_request(request: Request, request_id: int, files: bool = False):
+    # files=true : supprime aussi la série du disque (Deluge, puis Komga)
+    await requests.remove(ctx_of(request), request_id, delete_files=files)
     return Response(status_code=204)
 
 

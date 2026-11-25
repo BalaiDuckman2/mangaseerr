@@ -311,7 +311,7 @@ async def test_komga_old_series_with_same_title_not_taken_too_early(client, mock
     await komga_sync.tick(client.ctx)
     row = await client.ctx.db.get_request(r.json()["id"])
     assert row["status"] == "available" and row["komga_series_id"] == "new"
-    assert row["content_name"] == "t"  # nom du torrent donné par Deluge
+    assert row["content_name"] == f"t-{ih[:6]}"  # nom du torrent donné par Deluge
 
 
 async def test_nightly_rescans_series_not_found(client, mock, deluge, komga):

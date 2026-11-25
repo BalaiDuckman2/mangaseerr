@@ -70,10 +70,7 @@ async def replace(ctx: Context, row: dict) -> bool:
                     reason = exc.message
                     continue
                 raise
-            # L'ancien torrent ne sert plus : en pause, il ne bloque plus une place dans la
-            # file active de Deluge. Il n'est pas supprimé (ses fichiers partiels restent).
-            if row.get("infohash"):
-                await ctx.deluge.pause(row["infohash"])
+            # L'ancien torrent est retiré de Deluge par dispatch (requests.drop_old_torrent).
             await ctx.db.update_request(
                 row["id"], last_search_at=now_iso(),
                 last_search_result=f"Bloqué sans sources : remplacé par {best[0].title}",
@@ -82,6 +79,7 @@ async def replace(ctx: Context, row: dict) -> bool:
             return True
         summary = f"Bloqué sans sources : aucun autre torrent fiable ({reason or 'aucun résultat'})"
         await ctx.db.update_request(row["id"], last_search_at=now_iso(), last_search_result=summary)
+        await ctx.db.add_event(row["id"], "search", summary, dedupe=True)
         log.info("Téléchargement bloqué « %s » : %s", row["title"], summary)
         return False
     except AppError as exc:
