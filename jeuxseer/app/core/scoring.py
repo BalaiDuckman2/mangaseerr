@@ -171,5 +171,8 @@ def choose_best(ranked: list, key=lambda item: item[1]) -> tuple[object | None, 
 
 
 def discarded(a: Analysis) -> bool:
-    """Masqué par défaut : autre jeu, autre console, version PC ou pas un jeu."""
+    """Masqué par défaut : autre jeu, autre console, version PC ou pas un jeu.
+    Un pack de la bonne console reste visible : le jeu peut être dedans."""
+    if a.collection and a.platform_ok and not a.junk:
+        return False
     return a.match == matching.NONE or a.junk or a.pc or (bool(a.platforms) and not a.platform_ok)

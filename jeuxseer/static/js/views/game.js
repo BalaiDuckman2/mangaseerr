@@ -107,6 +107,7 @@ function requestModal(g, initialPlatform, onDone, replace = false) {
   document.body.append(back);
 
   let platform = initialPlatform;
+  let packMode = false; // « Packs de la console » : le jeu n'existe parfois que dans un pack
   let roots = [];
   const rootSelect = h("select", { class: "field", style: "max-width:320px" });
   const results = h("div", {});
@@ -120,14 +121,22 @@ function requestModal(g, initialPlatform, onDone, replace = false) {
     onclick: () => { platform = p.key; query.value = ""; drawPlatforms(); search(); },
   }, p.name, p.request ? " ✓" : "")));
 
+  const modeRow = h("div", { class: "chips", style: "margin-top:14px" });
+  const setMode = (pm) => { packMode = pm; query.value = ""; drawModes(); search(); };
+  const drawModes = () => clear(modeRow,
+    h("button", { class: `chip ${packMode ? "" : "on"}`, type: "button", onclick: () => setMode(false) }, "Torrents du jeu"),
+    h("button", { class: `chip ${packMode ? "on" : ""}`, type: "button", title: "Pour un jeu qu'on ne trouve que dans un pack de toute la console",
+      onclick: () => setMode(true) }, "Packs de la console"));
+
   const query = h("input", { class: "field", type: "search", placeholder: "Requête Jackett personnalisée", maxlength: "200" });
   const searchBtn = h("button", { class: "btn", type: "submit" }, icon("search"), "Chercher");
 
   clear(body,
-    h("div", { class: "step-title" }, "Console"), platformRow,
+    h("div", { class: "step-title" }, "Console"), platformRow, modeRow,
     h("div", { class: "rootline", hidden: true }, h("label", { class: "lbl" }, "Dossier racine"), rootSelect),
     results);
   drawPlatforms();
+  drawModes();
 
   api("/roots").then((r) => {
     roots = r;
@@ -137,10 +146,10 @@ function requestModal(g, initialPlatform, onDone, replace = false) {
     }
   }).catch(() => {});
 
-  const send = async (btn, token, mode) => busy(btn, async () => {
+  const send = async (btn, token, mode, files = null) => busy(btn, async () => {
     try {
       const rootId = roots.length > 1 ? Number(rootSelect.value) : null;
-      const r = await api("/requests", { method: "POST", body: { token, mode, root_folder_id: rootId, replace } });
+      const r = await api("/requests", { method: "POST", body: { token, mode, root_folder_id: rootId, replace, files } });
       toast(replace ? `Torrent de « ${g.title} » remplacé` : `« ${g.title} » envoyé à Deluge → ${r.destination}`, "ok");
       close();
       refreshCount();
@@ -159,6 +168,7 @@ function requestModal(g, initialPlatform, onDone, replace = false) {
     clear(results, h("div", { class: "loading" }, h("span", { class: "spinner" }), `Recherche des torrents ${p.short} dans Jackett…`));
     const qs = new URLSearchParams({ platform });
     if (query.value.trim()) qs.set("q", query.value.trim());
+    if (packMode) qs.set("packs", "true");
     let data;
     try {
       data = await api(`/games/${g.id}/torrents?${qs}`);
@@ -172,8 +182,10 @@ function requestModal(g, initialPlatform, onDone, replace = false) {
     const drawList = () => {
       const items = data.results.filter((r) => showAll || !r.discarded);
       clear(list, items.length ? items.map((r) => {
-        const b = h("button", { class: "btn small", type: "button" }, icon("download"), "Envoyer");
-        b.addEventListener("click", () => send(b, r.token, "manual"));
+        const b = r.pack
+          ? h("button", { class: "btn small", type: "button", onclick: () => pickInPack(r, p, search) }, icon("folder"), "Choisir le jeu")
+          : h("button", { class: "btn small", type: "button" }, icon("download"), "Envoyer");
+        if (!r.pack) b.addEventListener("click", () => send(b, r.token, "manual"));
         return h("div", { class: `result ${r.trusted ? "trusted" : ""}` },
           h("div", { class: "t" }, r.title),
           h("div", { class: "m" },
@@ -183,7 +195,9 @@ function requestModal(g, initialPlatform, onDone, replace = false) {
             r.badges.map((x) => h("span", { class: `badge ${x === p.short ? "ok" : ["PC", "Autre jeu ?", "Pas un jeu ?", "Collection"].includes(x) ? "bad" : ""}` }, x)),
             !r.trusted && r.reason ? h("span", { title: "Pourquoi « Meilleur résultat » ne le choisit pas" }, r.reason) : null),
           h("div", { class: "act" }, b));
-      }) : h("p", { class: "muted" }, "Aucun résultat pertinent. Modifiez la requête ou affichez tout."));
+      }) : h("p", { class: "muted" }, packMode
+        ? "Aucun pack trouvé pour cette console. Essayez une autre requête (« N64 No-Intro », « PS1 Redump »…)."
+        : "Aucun résultat pertinent. Modifiez la requête ou affichez tout."));
     };
     const toggle = data.hidden ? h("button", { class: "btn ghost small toggle", type: "button", onclick: () => {
       showAll = !showAll;
@@ -192,7 +206,11 @@ function requestModal(g, initialPlatform, onDone, replace = false) {
     } }, `Afficher aussi les ${data.hidden} résultats écartés (autre console, PC, autre jeu…)`) : null;
 
     let best;
-    if (data.best) {
+    if (packMode) {
+      best = h("div", { class: "best none" }, h("div", { class: "grow" },
+        h("div", { class: "t" }, "Packs de toute la console"),
+        h("div", { class: "muted small" }, "Choisissez un pack : seul le fichier du jeu sera téléchargé, directement dans le dossier de la console.")));
+    } else if (data.best) {
       const b = h("button", { class: "btn primary", type: "button" }, icon("bolt"), "Meilleur résultat");
       b.addEventListener("click", () => send(b, data.best.token, "best"));
       best = h("div", { class: "best" },
@@ -201,13 +219,65 @@ function requestModal(g, initialPlatform, onDone, replace = false) {
     } else {
       best = h("div", { class: "best none" }, h("div", { class: "grow" },
         h("div", { class: "t" }, "Pas de résultat sûr à envoyer automatiquement"),
-        h("div", { class: "muted small" }, data.best_reason || "")));
+        h("div", { class: "muted small" }, data.best_reason || "")),
+        h("button", { class: "btn small", type: "button", onclick: () => setMode(true) }, "Chercher dans les packs"));
     }
     clear(results,
       h("form", { class: "qbar", onsubmit: (e) => { e.preventDefault(); search(); } }, query, searchBtn),
       h("p", { class: "muted small" }, `${data.total} résultat(s) · destination Roms/${p.folder}/`),
       best, list, toggle);
     drawList();
+  }
+
+  // Liste des fichiers d'un pack : le jeu demandé est repéré et coché d'avance.
+  async function pickInPack(r, p, backTo) {
+    clear(results, h("div", { class: "loading" }, h("span", { class: "spinner" }), "Lecture de la liste des fichiers du pack…"));
+    let data;
+    try {
+      data = await api(`/torrents/${encodeURIComponent(r.token)}/files`);
+    } catch (err) {
+      clear(results, h("p", { class: "empty" }, err.message),
+        h("button", { class: "btn ghost small", type: "button", onclick: backTo }, icon("back"), "Retour aux résultats"));
+      return;
+    }
+    const picked = new Set(data.suggested);
+    const sizeOf = new Map(data.files.map((f) => [f.index, f.size]));
+    const filter = h("input", { class: "field", type: "search", placeholder: `Filtrer les ${data.total} fichiers du pack`, maxlength: "100" });
+    const list = h("div", { class: "files" });
+    const go = h("button", { class: "btn primary", type: "button" }, icon("download"), "Télécharger");
+    const summary = h("span", { class: "muted small" });
+    const drawSummary = () => {
+      const total = [...picked].reduce((n, i) => n + (sizeOf.get(i) || 0), 0);
+      summary.textContent = picked.size ? `${picked.size} fichier(s) · ${bytes(total)} · vers Roms/${p.folder}/` : "Aucun fichier coché";
+      go.disabled = picked.size ? null : true;
+    };
+    const drawFiles = () => {
+      const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const rows = data.files.filter((f) => words.length
+        ? words.every((w) => f.path.toLowerCase().includes(w))
+        : picked.has(f.index) || f.match !== "none");
+      const shown = rows.slice(0, 150);
+      clear(list, shown.length ? shown.map((f) => {
+        const box = h("input", { type: "checkbox", checked: picked.has(f.index) ? true : null });
+        box.addEventListener("change", () => { box.checked ? picked.add(f.index) : picked.delete(f.index); drawSummary(); });
+        return h("label", { class: `file ${f.match === "start" ? "match" : ""}` }, box,
+          h("span", { class: "n" }, f.name), h("span", { class: "muted small" }, bytes(f.size)));
+      }) : h("p", { class: "muted" }, words.length ? "Aucun fichier ne correspond." : "Le jeu n'a pas été repéré automatiquement : tapez une partie de son nom ci-dessus."),
+      rows.length > shown.length ? h("p", { class: "muted small" }, `… et ${rows.length - shown.length} autres : affinez le filtre.`) : null);
+    };
+    filter.addEventListener("input", drawFiles);
+    go.addEventListener("click", () => send(go, r.token, "manual", [...picked]));
+    clear(results,
+      h("button", { class: "btn ghost small", type: "button", style: "margin-top:14px", onclick: backTo }, icon("back"), "Retour aux résultats"),
+      h("div", { class: "best none" }, h("div", { class: "grow" },
+        h("div", { class: "muted small" }, "Pack"), h("div", { class: "t" }, data.title),
+        h("div", { class: "muted small" }, data.suggested.length
+          ? "Le jeu a été repéré et coché. Seuls les fichiers cochés seront téléchargés."
+          : "Cochez le fichier du jeu. Seuls les fichiers cochés seront téléchargés."))),
+      h("div", { class: "qbar" }, filter), list,
+      h("div", { class: "packbar" }, summary, go));
+    drawFiles();
+    drawSummary();
   }
   search();
 }

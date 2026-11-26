@@ -72,6 +72,43 @@ MIGRATIONS: list[str] = [
       expires_at  TEXT NOT NULL
     );
     """,
+    # v2 : packs de console. Plusieurs demandes peuvent partager un torrent (chacune son
+    # jeu dans le pack) : infohash n'est plus unique ; `files` = [[index, taille], …] du pack.
+    """
+    CREATE TABLE requests_v2 (
+      id              INTEGER PRIMARY KEY,
+      igdb_id         INTEGER NOT NULL,
+      platform        TEXT NOT NULL,
+      title           TEXT NOT NULL,
+      cover_id        TEXT,
+      year            INTEGER,
+      root_folder_id  INTEGER NOT NULL REFERENCES root_folders(id),
+      destination     TEXT NOT NULL,
+      status          TEXT NOT NULL,
+      source          TEXT,
+      infohash        TEXT,
+      files           TEXT,
+      torrent_title   TEXT,
+      indexer         TEXT,
+      size_bytes      INTEGER,
+      content_name    TEXT,
+      created_at      TEXT NOT NULL,
+      sent_at         TEXT,
+      completed_at    TEXT,
+      updated_at      TEXT NOT NULL,
+      UNIQUE(igdb_id, platform)
+    );
+    INSERT INTO requests_v2 (id, igdb_id, platform, title, cover_id, year, root_folder_id, destination, status,
+      source, infohash, torrent_title, indexer, size_bytes, content_name, created_at, sent_at, completed_at,
+      updated_at)
+    SELECT id, igdb_id, platform, title, cover_id, year, root_folder_id, destination, status,
+      source, infohash, torrent_title, indexer, size_bytes, content_name, created_at, sent_at, completed_at,
+      updated_at FROM requests;
+    DROP TABLE requests;
+    ALTER TABLE requests_v2 RENAME TO requests;
+    CREATE INDEX requests_status ON requests(status);
+    CREATE INDEX requests_infohash ON requests(infohash);
+    """,
 ]
 
 
@@ -102,6 +139,8 @@ class Database:
         await self.conn.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
         row = await self.fetchone("SELECT value FROM meta WHERE key = 'schema_version'")
         version = int(row["value"]) if row else 0
+        # Reconstruction de table (v2) : sans ça, DROP TABLE effacerait l'historique en cascade.
+        await self.conn.execute("PRAGMA foreign_keys = OFF")
         for i, script in enumerate(MIGRATIONS[version:], start=version + 1):
             log.info("Migration du schéma SQLite vers v%d", i)
             await self.conn.executescript(
@@ -109,6 +148,7 @@ class Database:
                 + f"\nINSERT INTO meta(key, value) VALUES('schema_version', '{i}') "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value;\nCOMMIT;"
             )
+        await self.conn.execute("PRAGMA foreign_keys = ON")
 
     async def fetchone(self, sql: str, params: tuple | list = ()) -> dict | None:
         assert self.conn
@@ -151,8 +191,8 @@ class Database:
     async def get_request_for(self, igdb_id: int, platform: str) -> dict | None:
         return await self.fetchone("SELECT * FROM requests WHERE igdb_id = ? AND platform = ?", (igdb_id, platform))
 
-    async def get_request_by_hash(self, infohash: str) -> dict | None:
-        return await self.fetchone("SELECT * FROM requests WHERE infohash = ?", (infohash.lower(),))
+    async def requests_by_hash(self, infohash: str) -> list[dict]:
+        return await self.fetchall("SELECT * FROM requests WHERE infohash = ?", (infohash.lower(),))
 
     async def requests_by_status(self, *statuses: str) -> list[dict]:
         marks = ",".join("?" * len(statuses))

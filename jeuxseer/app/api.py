@@ -6,7 +6,7 @@ import os
 import tempfile
 from typing import Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Path, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
@@ -49,8 +49,13 @@ async def game(request: Request, game_id: int):
 
 @router.get("/games/{game_id}/torrents")
 async def game_torrents(request: Request, game_id: int, platform: str = Query(..., max_length=20),
-                        q: str | None = Query(None, max_length=200)):
-    return await torrents.search(ctx_of(request), game_id, platform, q)
+                        q: str | None = Query(None, max_length=200), packs: bool = False):
+    return await torrents.search(ctx_of(request), game_id, platform, q, packs_only=packs)
+
+
+@router.get("/torrents/{token}/files")
+async def torrent_files(request: Request, token: str = Path(min_length=1, max_length=64)):
+    return await torrents.pack_listing(ctx_of(request), token)
 
 
 # ---- demandes --------------------------------------------------------------------
@@ -60,11 +65,13 @@ class SendBody(BaseModel):
     root_folder_id: int | None = None
     mode: Literal["manual", "best"] = "manual"
     replace: bool = False
+    files: list[int] | None = Field(None, max_length=200)
 
 
 @router.post("/requests", status_code=201)
 async def create_request(request: Request, body: SendBody):
-    row = await requests.send_from_token(ctx_of(request), body.token, body.root_folder_id, body.mode, body.replace)
+    row = await requests.send_from_token(ctx_of(request), body.token, body.root_folder_id, body.mode, body.replace,
+                                       files=body.files)
     return {"id": row["id"], "status": row["status"], "destination": row["destination"]}
 
 

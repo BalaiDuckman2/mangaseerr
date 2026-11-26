@@ -44,6 +44,7 @@ function row(it, reload) {
         it.size ? h("span", {}, bytes(it.size)) : null,
         h("span", {}, ago(it.sent_at))),
       h("div", { class: "line" }, h("span", { class: "dest" }, it.destination + "/")),
+      it.pack_files ? h("div", { class: "line muted small" }, `Depuis un pack : ${it.pack_files}`) : null,
       done ? h("div", { class: "line" }, "Sur le NAS : Syncthing l'envoie sur la Thor.")
         : it.progress !== null ? h("div", { class: `bar ${done ? "done" : ""}` }, h("i", { style: `width:${pct}%` })) : null,
       failed ? h("div", { class: "line", style: "color:var(--danger)" },

@@ -191,3 +191,67 @@ async def test_roots(client):
     roots = (await client.get("/api/roots")).json()
     assert [x["path"] for x in roots if x["is_default"]] == ["/sd/Roms"]
     assert (await client.post("/api/roots", json={"path": "relatif"})).json()["error"]["code"] == "ROOT_INVALID"
+
+
+PACK = "Nintendo 64 No-Intro Romset (2024)"
+PACK_FILES = [
+    ("Legend of Zelda, The - Ocarina of Time (USA).z64", 32_000_000),
+    ("Legend of Zelda, The - Ocarina of Time (Europe) (En,Fr,De).z64", 32_000_000),
+    ("Legend of Zelda, The - Majora's Mask (Europe) (En,Fr,De,Es).z64", 32_000_000),
+    ("Super Mario 64 (USA).z64", 8_000_000),
+    ("readme.txt", 100),
+]
+
+
+async def test_pack_pick_one_game_then_share(client, deluge, mock):
+    fakes.mock_igdb(mock, fakes.game(), fakes.game(id_=1030, name="The Legend of Zelda: Majora's Mask"))
+    data, ih = fakes.make_pack(PACK, PACK_FILES)
+    link = fakes.jackett_link(1)
+    mock.get(link).mock(return_value=httpx.Response(200, content=data))
+    fakes.mock_jackett(mock, fakes.item(PACK, seeders=40, link=link))
+
+    # Recherche « packs » : requêtes sur la console, le pack est proposé, jamais en auto
+    res = (await client.get(f"/api/games/{fakes.GAME_ID}/torrents",
+                            params={"platform": "n64", "packs": "true"})).json()
+    assert res["packs"] and res["queries"][0] == "Nintendo 64" and res["best"] is None
+    tok = res["results"][0]["token"]
+    assert res["results"][0]["pack"] and not res["results"][0]["discarded"]
+
+    # Sans choix de fichier : refusé (on ne télécharge pas tout le pack)
+    r = await client.post("/api/requests", json={"token": tok})
+    assert r.json()["error"]["code"] == "PACK_FILES_REQUIRED"
+
+    listing = (await client.get(f"/api/torrents/{tok}/files")).json()
+    assert listing["total"] == 4  # readme.txt masqué
+    names = {f["index"]: f["name"] for f in listing["files"]}
+    assert [names[i] for i in listing["suggested"]] == [
+        "Legend of Zelda, The - Ocarina of Time (Europe) (En,Fr,De).z64"]  # Europe/FR avant USA
+    assert listing["files"][0]["index"] == 1
+
+    r = await client.post("/api/requests", json={"token": tok, "files": [9]})
+    assert r.json()["error"]["code"] == "PACK_BAD_SELECTION"
+    r = await client.post("/api/requests", json={"token": tok, "files": listing["suggested"]})
+    assert r.status_code == 201, r.text
+    assert deluge.options[ih]["file_priorities"] == [0, 1, 0, 0, 0]
+    assert deluge.renamed[ih] == {1: "Legend of Zelda, The - Ocarina of Time (Europe) (En,Fr,De).z64"}
+
+    # Un 2e jeu du même pack : le torrent est partagé, on ajoute son fichier
+    res2 = (await client.get("/api/games/1030/torrents", params={"platform": "n64", "packs": "true"})).json()
+    tok2 = res2["results"][0]["token"]
+    sug2 = (await client.get(f"/api/torrents/{tok2}/files")).json()["suggested"]
+    assert sug2 == [2]
+    r = await client.post("/api/requests", json={"token": tok2, "files": sug2})
+    assert r.status_code == 201, r.text
+    assert deluge.options[ih]["file_priorities"] == [0, 1, 1, 0, 0]
+
+    # Avancement propre à chaque jeu
+    deluge.file_progress[ih] = [0.0, 1.0, 0.25, 0.0, 0.0]
+    items = {i["title"]: i for i in (await client.get("/api/requests")).json()["items"]}
+    oot, mm = items["The Legend of Zelda: Ocarina of Time"], items["The Legend of Zelda: Majora's Mask"]
+    assert oot["status"] == "completed" and oot["progress"] == 100.0
+    assert mm["status"] == "downloading" and mm["progress"] == 25.0
+
+    # Retirer Majora avec ses fichiers : le pack reste pour Ocarina, seuls ses fichiers s'arrêtent
+    r = await client.delete(f"/api/requests/{mm['id']}", params={"files": "true"})
+    assert r.status_code == 204 and deluge.removed == []
+    assert deluge.options[ih]["file_priorities"] == [0, 1, 0, 0, 0]

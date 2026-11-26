@@ -21,10 +21,18 @@ Un résultat est envoyable par « Meilleur résultat » si **toutes** ces condit
 | Pas une bande-son, un guide, une vidéo, ni une version PC (FitGirl, GOG, Steam…) | Les jeux multi-plateformes sortent sous le même nom sur PC |
 | Le nom de release **commence** par le titre du jeu, suivi d'un repère (région, console, format, version) | « Halo » ne prend pas « Halo 2 », « Metroid Prime » ne prend pas « Metroid Prime 2 » |
 | La console demandée est nommée (`PS2`, `GameCube`…) ou trahie par une extension propre (`NSP`, `RVZ`, `CIA`, `Z64`…) | Un titre sans console est trop ambigu |
-| Pas un romset de centaines de jeux | On demande un seul jeu |
+| Pas un romset de centaines de jeux | On demande un seul jeu (les packs passent par « Packs de la console ») |
 | Seeders ≥ `AUTO_MIN_SEEDERS` | Sinon le téléchargement risque de ne jamais finir |
 
 Les résultats d'une autre console, PC, sans rapport ou qui ne sont pas des jeux sont masqués par défaut (un bouton les affiche).
+
+## Jeux dans un pack de toute la console
+
+Certains jeux ne se trouvent que dans un romset (« Nintendo 64 No-Intro », « PS1 Redump »…). Dans la fenêtre de demande, l'onglet **Packs de la console** cherche ces packs. « Choisir le jeu » lit la liste des fichiers du `.torrent` et coche le jeu demandé : région France/Europe d'abord, sans les betas ni les démos, avec ses disques et pistes (`.cue` + `.bin`). Un filtre permet de cocher un autre fichier.
+
+Deluge ne télécharge que les fichiers cochés (les autres sont en priorité « ne pas télécharger »). Ils sont renommés pour sortir du dossier du pack et arriver directement dans `<ROMS_DIR>/<console>/`. Un jeu sur plusieurs fichiers rangés dans leur propre dossier garde ce dossier. Plusieurs jeux peuvent venir du même pack : le torrent est partagé, et chaque demande suit l'avancement de ses propres fichiers. « Supprimer » sur l'un d'eux arrête seulement ses fichiers.
+
+Les packs n'ayant qu'un lien magnet ne sont pas pris en charge (leur liste de fichiers n'est pas connue à l'avance). Deluge peut laisser un fichier caché `.<hash>.parts` dans le dossier de la console : ajoutez `.*.parts` aux exclusions Syncthing pour qu'il ne parte pas vers la console.
 
 ## Dossiers
 

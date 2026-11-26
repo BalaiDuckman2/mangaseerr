@@ -102,3 +102,33 @@ def test_config_errors_listed_together():
     msg = str(exc.value)
     for needle in ("IGDB_CLIENT_ID", "JACKETT_URL", "xbox", "psx:../x", "ROMS_DIR doit être un chemin absolu"):
         assert needle in msg
+
+
+def test_pack_disc_tracks_and_game_folder():
+    from app.core import packs
+
+    from . import fakes
+    from app.core.platforms import BY_KEY
+
+    data, _ = fakes.make_pack("PS1 Redump Collection", [
+        ("Final Fantasy VII (France)/Final Fantasy VII (France) (Disc 1).bin", 700),
+        ("Final Fantasy VII (France)/Final Fantasy VII (France) (Disc 2).bin", 700),
+        ("Final Fantasy VII (France)/Final Fantasy VII (France).cue", 1),
+        ("Final Fantasy VIII (France)/Final Fantasy VIII (France).bin", 700),
+        ("Crash Bandicoot (Europe)/Crash Bandicoot (Europe) (Track 01).bin", 600),
+        ("Crash Bandicoot (Europe)/Crash Bandicoot (Europe) (Track 02).bin", 10),
+        ("Crash Bandicoot (Europe)/Crash Bandicoot (Europe).cue", 1),
+    ])
+    files = packs.torrent_files(data)
+    ps1 = BY_KEY["psx"]
+    ff7 = packs.analyze(files, ["Final Fantasy VII"], ps1)
+    assert ff7["suggested"] == [0, 1, 2]  # disques + .cue, pas FF VIII
+    assert packs.renames(files, set(ff7["suggested"])) == [
+        (0, "Final Fantasy VII (France)/Final Fantasy VII (France) (Disc 1).bin"),
+        (1, "Final Fantasy VII (France)/Final Fantasy VII (France) (Disc 2).bin"),
+        (2, "Final Fantasy VII (France)/Final Fantasy VII (France).cue"),
+    ]
+    crash = packs.analyze(files, ["Crash Bandicoot"], ps1)
+    assert crash["suggested"] == [4, 5, 6]
+    assert packs.priorities(files, {4, 5, 6}) == [0, 0, 0, 0, 1, 1, 1]
+    assert packs.analyze(files, ["Spyro the Dragon"], ps1)["suggested"] == []

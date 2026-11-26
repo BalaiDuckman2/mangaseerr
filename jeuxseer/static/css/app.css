@@ -187,6 +187,12 @@ button.chip.on { background: var(--accent); border-color: var(--accent); color: 
 .seeds { color: var(--ok); font-weight: 700; }
 .seeds.low { color: var(--danger); }
 .toggle { margin-top: 12px; }
+.files { display: grid; gap: 4px; max-height: 46vh; overflow-y: auto; padding-right: 4px; }
+.file { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); cursor: pointer; font-size: 13px; }
+.file.match { border-color: rgba(45, 212, 191, .45); }
+.file .n { overflow-wrap: anywhere; }
+.file input { width: 18px; height: 18px; accent-color: var(--accent); }
+.packbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
 .loading { display: flex; align-items: center; gap: 12px; padding: 26px 4px; color: var(--muted); }
 .spinner { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

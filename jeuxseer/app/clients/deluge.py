@@ -148,6 +148,36 @@ class DelugeClient:
         result = await self._call_app("core.get_torrents_status", {"id": hashes}, STATUS_KEYS)
         return {k.lower(): v for k, v in (result or {}).items()}
 
+    async def files_progress(self, hashes: list[str]) -> dict[str, list[float]]:
+        """Avancement par fichier (0..1) : un pack partagé n'est fini pour une demande
+        que quand SES fichiers le sont."""
+        if not hashes:
+            return {}
+        await self.ensure_connected()
+        result = await self._call_app("core.get_torrents_status", {"id": hashes}, ["file_progress"])
+        return {k.lower(): (v or {}).get("file_progress") or [] for k, v in (result or {}).items()}
+
+    async def file_priorities(self, torrent_id: str) -> list[int]:
+        await self.ensure_connected()
+        result = await self._call_app("core.get_torrent_status", torrent_id, ["file_priorities"])
+        return list((result or {}).get("file_priorities") or [])
+
+    async def set_file_priorities(self, torrent_id: str, prios: list[int]) -> None:
+        await self.ensure_connected()
+        await self._call_app("core.set_torrent_options", [torrent_id], {"file_priorities": prios})
+
+    async def rename_files(self, torrent_id: str, renames: list[tuple[int, str]]) -> bool:
+        """Sort le jeu du dossier du pack (best effort : sinon il reste dans le sous-dossier)."""
+        if not renames:
+            return True
+        try:
+            await self.ensure_connected()
+            await self.call("core.rename_files", torrent_id, [[i, path] for i, path in renames])
+            return True
+        except (DelugeRPCError, AppError) as exc:
+            log.warning("Renommage des fichiers du torrent %s impossible : %s", torrent_id, exc)
+            return False
+
     async def pause(self, torrent_id: str) -> bool:
         """Met un torrent en pause (best effort : un échec est seulement journalisé)."""
         try:

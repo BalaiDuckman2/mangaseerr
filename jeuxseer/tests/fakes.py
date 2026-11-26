@@ -34,6 +34,14 @@ def bencode(v) -> bytes:
     raise TypeError(v)
 
 
+def make_pack(name: str, files: list[tuple[str, int]]) -> tuple[bytes, str]:
+    """Torrent multi-fichiers ; chemins « dossier/fichier » relatifs à la racine du pack."""
+    info = {"name": name, "piece length": 16384, "pieces": b"\x00" * 20,
+            "files": [{"length": size, "path": path.split("/")} for path, size in files]}
+    data = bencode({"announce": "http://tracker.test/announce", "info": info})
+    return data, hashlib.sha1(bencode(info)).hexdigest()
+
+
 def make_torrent(name: str = "Legend of Zelda Ocarina of Time (USA) N64") -> tuple[bytes, str]:
     info = {"name": name, "piece length": 16384, "pieces": b"\x00" * 20, "length": 1234}
     data = bencode({"announce": "http://tracker.test/announce", "info": info})
@@ -153,6 +161,9 @@ class FakeDeluge:
         self.labels: list[str] = []
         self.calls: list[str] = []
         self.removed: list[tuple[str, bool, str]] = []  # (infohash, avec fichiers, nom)
+        self.options: dict[str, dict] = {}
+        self.renamed: dict[str, dict[int, str]] = {}
+        self.file_progress: dict[str, list[float]] = {}
         self.n = 0
 
     def expire_sessions(self):
@@ -206,6 +217,8 @@ class FakeDeluge:
                 opts = params[1]
             if ih in self.torrents:
                 return err("Torrent already in session (%s)." % ih)
+            self.options[ih] = dict(opts)
+            self.renamed.setdefault(ih, {})
             self.torrents[ih] = {"name": f"t-{ih[:6]}", "state": "Downloading", "progress": 12.5, "is_finished": False,
                                  "download_payload_rate": 1024, "eta": 600, "total_size": 1, "total_done": 0,
                                  "save_path": opts.get("download_location"), "label": None,
@@ -235,5 +248,17 @@ class FakeDeluge:
             return ok(True)
         if method == "core.get_torrents_status":
             ids = params[0]["id"]
+            if params[1] == ["file_progress"]:
+                return ok({h: {"file_progress": self.file_progress.get(h, [])} for h in ids if h in self.torrents})
             return ok({h: self.torrents[h] for h in ids if h in self.torrents})
+        if method == "core.get_torrent_status":
+            return ok({"file_priorities": self.options.get(params[0], {}).get("file_priorities", [])})
+        if method == "core.set_torrent_options":
+            for h in params[0]:
+                self.options[h].update(params[1])
+            return ok(None)
+        if method == "core.rename_files":
+            for i, path in params[1]:
+                self.renamed[params[0]][i] = path
+            return ok(None)
         return err(f"Unknown method {method}", code=2)

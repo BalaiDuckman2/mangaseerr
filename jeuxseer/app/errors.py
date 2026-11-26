@@ -29,6 +29,10 @@ MESSAGES: dict[str, tuple[int, str]] = {
     "TOKEN_EXPIRED": (410, "Les résultats de recherche ont expiré. Relancez la recherche de torrents."),
     "ALREADY_REQUESTED": (409, "Ce jeu est déjà demandé sur cette console (ou ce torrent a déjà été envoyé)."),
     "NO_TRUSTED_RESULT": (422, "Aucun résultat fiable : choisissez un torrent manuellement."),
+    "PACK_FILES_REQUIRED": (422, "Ce torrent est un pack de nombreux jeux : choisissez le fichier du jeu à télécharger."),
+    "PACK_NEEDS_TORRENT_FILE": (422, "Ce pack n'a qu'un lien magnet : impossible de lister ses fichiers. Choisissez un autre résultat."),
+    "PACK_UNREADABLE": (502, "Impossible de lire la liste des fichiers de ce torrent. Essayez un autre résultat."),
+    "PACK_BAD_SELECTION": (400, "Sélection de fichiers invalide : cochez au moins un fichier du pack."),
     "REQUEST_NOT_FOUND": (404, "Demande introuvable (peut-être déjà retirée)."),
     "QUERY_EMPTY": (400, "La requête de recherche ne peut pas être vide."),
     # Dossiers racine
