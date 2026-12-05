@@ -7,7 +7,7 @@ import { renderRequests } from "./views/requests.js";
 import { renderSettings } from "./views/settings.js";
 
 // État partagé : consoles activées (noms, dossiers) et rayons de découverte.
-export const store = { platforms: [], names: {}, sections: [] };
+export const store = { platforms: [], names: {}, sections: [], sorts: [], filters: {} };
 
 const app = document.getElementById("app");
 const shell = document.getElementById("shell");
@@ -37,10 +37,10 @@ async function route() {
   clear(app, view);
   try {
     if (!section) cleanup = await renderDiscover(view);
-    else if (section === "search") cleanup = await renderSearch(view, params.get("q") || "", params.get("platform"));
-    else if (section === "browse") cleanup = await renderBrowse(view, arg, params.get("platform"));
+    else if (section === "search") cleanup = await renderSearch(view, params.get("q") || "", params.get("platform"), params);
+    else if (section === "browse") cleanup = await renderBrowse(view, arg, params.get("platform"), params);
     else if (section === "consoles") cleanup = await renderConsoles(view);
-    else if (section === "console") cleanup = await renderBrowse(view, "platform", arg);
+    else if (section === "console") cleanup = await renderBrowse(view, "platform", arg, params);
     else if (section === "game") cleanup = await renderGame(view, Number(arg), params);
     else if (section === "requests") cleanup = await renderRequests(view);
     else if (section === "settings") cleanup = await renderSettings(view);
@@ -100,6 +100,8 @@ async function start() {
   const meta = await api("/discover");
   store.platforms = meta.platforms;
   store.sections = meta.sections;
+  store.sorts = meta.sorts;
+  store.filters = meta.filters;
   store.names = Object.fromEntries(meta.platforms.map((p) => [p.key, p.short]));
   authRoot.replaceChildren();
   shell.hidden = false;

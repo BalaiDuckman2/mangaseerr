@@ -25,12 +25,56 @@ DETAIL_FIELDS = (
 )
 
 SECTIONS: dict[str, dict] = {
-    "popular": {"title": "Populaires", "where": "total_rating_count > 20", "sort": "total_rating_count desc"},
-    "top": {"title": "Les mieux notés", "where": "total_rating >= 85 & total_rating_count >= 40",
-            "sort": "total_rating desc"},
+    "popular": {"title": "Populaires", "where": "total_rating_count > 20", "sort": "popular"},
+    "top": {"title": "Les mieux notés", "where": "total_rating >= 85 & total_rating_count >= 40", "sort": "rating"},
     "recent": {"title": "Sorties récentes", "where": "first_release_date >= {year_ago} & "
-               "first_release_date <= {now} & total_rating_count > 2", "sort": "first_release_date desc"},
+               "first_release_date <= {now} & total_rating_count > 2", "sort": "newest"},
 }
+
+# Tris proposés dans « Tout voir » : clé -> (libellé, tri Apicalypse, condition ajoutée).
+# IGDB ne publie pas de nombre de téléchargements : la popularité est le nombre d'avis.
+SORTS: dict[str, tuple[str, str, str | None]] = {
+    "popular": ("Popularité", "total_rating_count desc", None),
+    "rating": ("Meilleure note", "total_rating desc", "total_rating_count >= 10"),
+    "newest": ("Plus récents", "first_release_date desc", "first_release_date <= {now}"),
+    "oldest": ("Plus anciens", "first_release_date asc", "first_release_date != null"),
+    "title": ("Titre (A → Z)", "name asc", None),
+}
+
+# Filtres : clé -> (libellé, condition Apicalypse). Identifiants de genres, thèmes et modes IGDB.
+GENRES: dict[str, tuple[str, str]] = {
+    "action": ("Action", "themes = (1)"),
+    "adventure": ("Aventure", "genres = (31)"),
+    "rpg": ("RPG", "genres = (12)"),
+    "platform": ("Plateforme", "genres = (8)"),
+    "fighting": ("Combat", "genres = (4)"),
+    "shooter": ("Tir", "genres = (5)"),
+    "racing": ("Course", "genres = (10)"),
+    "sport": ("Sport", "genres = (14)"),
+    "puzzle": ("Réflexion", "genres = (9)"),
+    "strategy": ("Stratégie", "genres = (15,11,16,24)"),
+    "simulator": ("Simulation", "genres = (13)"),
+    "hack": ("Beat'em all", "genres = (25)"),
+    "music": ("Musique / rythme", "genres = (7)"),
+    "arcade": ("Arcade", "genres = (33)"),
+    "horror": ("Horreur", "themes = (19)"),
+    "visual_novel": ("Visual novel", "genres = (34)"),
+    "indie": ("Indé", "genres = (32)"),
+}
+MODES: dict[str, tuple[str, str]] = {
+    "solo": ("Solo", "game_modes = (1)"),
+    "multi": ("Multijoueur", "game_modes = (2)"),
+    "coop": ("Coopération", "game_modes = (3)"),
+    "split": ("Écran partagé", "game_modes = (4)"),
+}
+DECADES = (2020, 2010, 2000, 1990, 1980)
+MIN_RATINGS = (90, 80, 70, 60)
+
+
+def _decade_clause(decade: int) -> str:
+    start = int(datetime(decade, 1, 1, tzinfo=UTC).timestamp())
+    end = int(datetime(decade + 10, 1, 1, tzinfo=UTC).timestamp())
+    return f"first_release_date >= {start} & first_release_date < {end}"
 
 
 def image_url(image_id: str | None, size: str = "t_cover_big") -> str | None:
@@ -53,6 +97,7 @@ def card(ctx: Context, g: dict) -> dict:
         "year": _year(g.get("first_release_date")),
         "cover_url": image_url((g.get("cover") or {}).get("image_id")),
         "rating": round(g["total_rating"]) if g.get("total_rating") else None,
+        "popularity": g.get("total_rating_count") or 0,
         "platforms": [p.key for p in plat.by_igdb(g.get("platforms"), ctx.settings.enabled_platforms)],
     }
 
@@ -81,12 +126,22 @@ def _adult(g: dict) -> bool:
 
 def meta(ctx: Context) -> dict:
     return {
-        "sections": [{"key": k, "title": v["title"]} for k, v in SECTIONS.items()],
+        "sections": [{"key": k, "title": v["title"], "sort": v["sort"]} for k, v in SECTIONS.items()],
+        "sorts": [{"key": k, "label": v[0]} for k, v in SORTS.items()],
+        "filters": {
+            "genres": [{"key": k, "label": v[0]} for k, v in GENRES.items()],
+            "modes": [{"key": k, "label": v[0]} for k, v in MODES.items()],
+            "decades": [{"key": str(d), "label": f"Années {d % 100:02d}" if d < 2000 else f"Années {d}"}
+                        for d in DECADES],
+            "ratings": [{"key": str(r), "label": f"{r} et plus"} for r in MIN_RATINGS],
+        },
         "platforms": [p.public(ctx.settings.folder_for(p)) for p in ctx.settings.enabled_platforms],
     }
 
 
-async def section(ctx: Context, key: str, platform: str | None, page: int) -> dict:
+async def section(ctx: Context, key: str, platform: str | None, page: int, sort: str | None = None,
+                  genre: str | None = None, mode: str | None = None, decade: int | None = None,
+                  min_rating: int | None = None) -> dict:
     p = None
     if platform:
         p = ctx.settings.platform(platform)
@@ -95,23 +150,38 @@ async def section(ctx: Context, key: str, platform: str | None, page: int) -> di
     if key == "platform":
         if p is None:
             raise AppError("PLATFORM_UNKNOWN")
-        spec = {"title": p.name, "where": "total_rating_count > 3", "sort": "total_rating_count desc"}
+        spec = {"title": p.name, "where": "total_rating_count > 3", "sort": "popular"}
     elif key in SECTIONS:
         spec = SECTIONS[key]
     else:
         raise AppError("VALIDATION", "Rayon inconnu.")
-    cache_key = (key, platform, page)
+    sort = sort or spec["sort"]
+    if sort not in SORTS:
+        raise AppError("VALIDATION", "Tri inconnu.")
+    if genre and genre not in GENRES:
+        raise AppError("VALIDATION", "Genre inconnu.")
+    if mode and mode not in MODES:
+        raise AppError("VALIDATION", "Mode de jeu inconnu.")
+    if decade and decade not in DECADES:
+        raise AppError("VALIDATION", "Période inconnue.")
+    if min_rating and min_rating not in MIN_RATINGS:
+        raise AppError("VALIDATION", "Note minimale inconnue.")
+    cache_key = (key, platform, page, sort, genre, mode, decade, min_rating)
     raw = ctx.discover_cache.get(cache_key)
     if raw is None:
         now = int(time.time())
-        where = spec["where"].format(now=now, year_ago=now - 365 * 86400)
+        _, order, extra = SORTS[sort]
+        clauses = [spec["where"], extra, GENRES[genre][1] if genre else None, MODES[mode][1] if mode else None,
+                   _decade_clause(decade) if decade else None,
+                   f"total_rating >= {min_rating}" if min_rating else None]
+        where = " & ".join(c for c in clauses if c).format(now=now, year_ago=now - 365 * 86400)
         body = (f"fields {CARD_FIELDS}; where {where} & {_platform_filter(ctx, p)} & themes != ({ADULT_THEME}) "
-                f"& version_parent = null & game_type = {GAME_TYPES} & cover != null; sort {spec['sort']}; "
+                f"& version_parent = null & game_type = {GAME_TYPES} & cover != null; sort {order}; "
                 f"limit {PAGE}; offset {(page - 1) * PAGE};")
         raw = await ctx.igdb.query("games", body)
         ctx.discover_cache.set(cache_key, raw)
     items = await annotate(ctx, [card(ctx, g) for g in raw])
-    return {"key": key, "title": spec["title"], "page": page, "items": items,
+    return {"key": key, "title": spec["title"], "sort": sort, "page": page, "items": items,
             "next_page": page + 1 if len(raw) == PAGE and page < 25 else None}
 
 

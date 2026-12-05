@@ -32,8 +32,11 @@ async def discover_meta(request: Request):
 
 @router.get("/discover/{key}")
 async def discover_section(request: Request, key: str, platform: str | None = Query(None, max_length=20),
-                           page: int = Query(1, ge=1, le=25)):
-    return await catalog.section(ctx_of(request), key, platform, page)
+                           page: int = Query(1, ge=1, le=25), sort: str | None = Query(None, max_length=20),
+                           genre: str | None = Query(None, max_length=20), mode: str | None = Query(None, max_length=20),
+                           decade: int | None = Query(None), min_rating: int | None = Query(None)):
+    return await catalog.section(ctx_of(request), key, platform, page, sort=sort, genre=genre, mode=mode,
+                                 decade=decade, min_rating=min_rating)
 
 
 @router.get("/search")
