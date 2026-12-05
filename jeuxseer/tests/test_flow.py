@@ -44,6 +44,30 @@ async def test_discover_and_search(client, igdb):
     assert igdb.tokens == 1  # jeton Twitch réutilisé
 
 
+async def test_discover_sort_and_filters(client, igdb):
+    meta = (await client.get("/api/discover")).json()
+    assert {s["key"] for s in meta["sorts"]} >= {"popular", "rating", "newest", "oldest", "title"}
+    assert {s["key"]: s["sort"] for s in meta["sections"]}["top"] == "rating"
+    assert any(g["key"] == "rpg" for g in meta["filters"]["genres"])
+
+    r = await client.get("/api/discover/popular", params={
+        "sort": "newest", "genre": "rpg", "mode": "split", "decade": 1990, "min_rating": 80, "page": 2})
+    assert r.status_code == 200 and r.json()["sort"] == "newest"
+    body = igdb.bodies[-1]
+    assert "sort first_release_date desc" in body and "genres = (12)" in body and "game_modes = (4)" in body
+    assert "first_release_date >= 631152000 & first_release_date < 946684800" in body
+    assert "total_rating >= 80" in body and "offset 20" in body and "{now}" not in body
+
+    r = await client.get("/api/discover/platform", params={"platform": "ps2", "sort": "title"})
+    assert "sort name asc" in igdb.bodies[-1]
+    r = await client.get("/api/discover/top")
+    assert "sort total_rating desc" in igdb.bodies[-1]
+
+    for bad in ({"sort": "downloads"}, {"genre": "x"}, {"decade": 1970}, {"min_rating": 55}, {"mode": "mmo"}):
+        r = await client.get("/api/discover/popular", params=bad)
+        assert r.json()["error"]["code"] == "VALIDATION", bad
+
+
 async def test_search_partial_title_ranked_by_popularity(client, mock):
     fakes.mock_igdb(
         mock,
